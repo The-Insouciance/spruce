@@ -1,0 +1,49 @@
+// Spruce - shape vertex shader (Metal port of shaders/ui_shape.vert).
+// The math is a 1:1 transcription of the GLSL with one deliberate change:
+// Vulkan's NDC has +y pointing down (framebuffer origin top-left), while
+// Metal's clip space has +y pointing up, so the transform flips y to keep
+// UI coordinates top-down on both platforms. Fragment-side varyings are
+// unchanged, so the rasterized quads land on identical pixels.
+#include <metal_stdlib>
+using namespace metal;
+
+struct ShapeIn {
+    float2 a_pos          [[attribute(0)]];
+    float2 a_local        [[attribute(1)]];
+    float2 a_half         [[attribute(2)]];
+    float4 a_color        [[attribute(3)]];
+    float4 a_color2       [[attribute(4)]];
+    float4 a_border_color [[attribute(5)]];
+    float  a_radius       [[attribute(6)]];
+    float  a_softness     [[attribute(7)]];
+    float  a_border       [[attribute(8)]];
+};
+
+struct ShapeOut {
+    float4 position       [[position]];
+    float2 v_local        [[user(locn0)]];
+    float2 v_half         [[user(locn1)]];
+    float4 v_color        [[user(locn2)]];
+    float4 v_color2       [[user(locn3)]];
+    float4 v_border_color [[user(locn4)]];
+    float  v_radius       [[user(locn5)]];
+    float  v_softness     [[user(locn6)]];
+    float  v_border       [[user(locn7)]];
+};
+
+vertex ShapeOut ui_shape_vert(ShapeIn in [[stage_in]],
+                              constant float2 &logical_size [[buffer(0)]]) {
+    ShapeOut o;
+    float2 ndc = float2(in.a_pos.x / logical_size.x * 2.0 - 1.0,
+                        1.0 - in.a_pos.y / logical_size.y * 2.0);
+    o.position = float4(ndc, 0.0, 1.0);
+    o.v_local = in.a_local;
+    o.v_half = in.a_half;
+    o.v_color = in.a_color;
+    o.v_color2 = in.a_color2;
+    o.v_border_color = in.a_border_color;
+    o.v_radius = in.a_radius;
+    o.v_softness = in.a_softness;
+    o.v_border = in.a_border;
+    return o;
+}

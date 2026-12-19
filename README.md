@@ -1,0 +1,379 @@
+# Spruce
+
+A GPU-accelerated, cross-platform UI library for C11 built on Vulkan, with a
+retained node tree and Godot-style named signals.
+
+**Current status (v0.1):** the UI core is complete and tested headlessly —
+node tree, signals, layout engine, fonts/text, widgets, input handling,
+animation and a renderer-agnostic draw list. Two rendering stacks consume the
+same draw list: a Vulkan renderer (Wayland, Win32, macOS via MoltenVK) and a
+native Metal renderer (macOS), plus Wayland, macOS and Win32 platform backends.
+The core never includes Vulkan, Metal or OS headers.
+
+## Features
+
+- **Retained tree + signals**: build a tree of nodes once; connect callbacks to
+  named signals (`sp_signal_connect(node, "pressed", fn, ud, &conn)`) and emit
+  them from widgets or user code. Custom signals via `sp_node_define_signal`.
+- **Composition-based**: every widget is an `SpNode` with a tagged payload;
+  style, layout and signals work uniformly across all node types. No
+  inheritance, no vtables.
+- **CSS-flex-lite layout**: row/column containers, auto/px/percent sizing,
+  grow, min/max, padding/margin/gap, alignment/justification, clipping and
+  scrolling containers.
+- **Built-in widgets**: box/row/column/panel, label, button (default, primary,
+  ghost, toggle), checkbox, slider, single-line text input, progress bar and
+  scroll container.
+- **Text**: TrueType via vendored `stb_truetype`, UTF-8, word wrapping, font
+  rasterization into a shared R8 glyph atlas. Default UI fonts (Inter and
+  JetBrains Mono subsets) are embedded at build time.
+- **Immediate-safe destruction**: destroying a node from inside a signal
+  handler is deferred to the end of the frame; outside a frame it is immediate.
+- **Renderer-agnostic output**: `sp_ui_frame()` produces an `SpDrawList` of
+  indexed shape/text vertices with clip commands; any renderer can consume it.
+
+## Repository layout
+
+```
+include/spruce/     Public headers (umbrella: spruce.h)
+src/core/           UI core: tree, signals, layout, paint, widgets, fonts, input
+src/render/vk/      Vulkan renderer (Wayland / Win32 / MoltenVK-Metal / offscreen)
+src/render/metal/   Native Metal renderer (macOS)
+src/platform/       wayland/, macos/ and win32/ window+input backends
+shaders/            GLSL (Vulkan) and MSL (Metal) shader sources
+third_party/        stb_truetype.h (vendored), xdg-shell.xml
+assets/fonts/       Embedded font subsets + OFL license texts
+tools/              embed_fonts.py, embed_shaders.py, compare_frames.py,
+                    vulkan-1.def, mingw-w64-toolchain.cmake
+tests/              Headless test suite (CTest) + render-parity tooling
+examples/           demo.c (windowed demo), golden_dump.c (parity golden)
+```
+
+## Building
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure
+```
+
+Options:
+
+- `-DSPRUCE_BUILD_TESTS=ON|OFF` (default `ON`)
+- `-DSPRUCE_BUILD_SHARED=ON|OFF` (default `OFF`, static library)
+- `-DSPRUCE_BUILD_VK=ON|OFF` (default `ON`; needs Vulkan SDK + glslangValidator;
+  on macOS this means MoltenVK — see MACOS.md)
+- `-DSPRUCE_BUILD_WAYLAND=ON|OFF` (default `ON`; Linux only, needs
+  wayland-client/cursor, xkbcommon, wayland-scanner)
+- `-DSPRUCE_BUILD_METAL=ON|OFF` (default `ON`; macOS only)
+- `-DSPRUCE_BUILD_MACOS=ON|OFF` (default `ON`; macOS only)
+- `-DSPRUCE_BUILD_WIN32=ON|OFF` (default `ON`; Windows only, links user32/gdi32)
+
+Optional render-parity targets: `spruce_golden` (built when `spruce_vk` exists)
+renders a fixed scene offscreen and dumps BGRA8 pixels; on macOS `spruce_parity`
+renders the same scene with Metal and compares against the golden dump and/or
+MoltenVK (see MACOS.md).
+
+A core test executable (`spruce_tests`, ~400 checks over API/layout/widgets/
+draw) is built by default and wired into CTest.
+
+Requires CMake ≥ 3.16, a C11 compiler, Python 3 (only to embed fonts/shaders at
+build time) and libm. Linux needs the Wayland/xkbcommon dev packages; macOS
+needs Xcode Command Line Tools (Metal shaders are compiled at runtime, so no
+Metal build toolchain is required); Windows needs only a C11 toolchain plus
+Vulkan headers and a `vulkan-1` import library (see below).
+
+### Windows
+
+The demo runs three ways:
+
+- **Prebuilt x64 exe** (`prebuilt/windows/spruce_demo.exe`): built with
+  MinGW-w64, statically linked mingw runtime, GUI subsystem (no console
+  window), and depends only on KERNEL32/USER32/GDI32, the Windows UCRT
+  (`api-ms-win-crt-*`, included with Windows 10/11) and `vulkan-1.dll` —
+  which ships with every Vulkan-capable GPU driver. Also runs under Wine on
+  Linux.
+- **Native build** (MinGW-w64 or MSVC): the only non-obvious dependency is a
+  `vulkan-1` import library. With the LunarG Vulkan SDK installed,
+  `find_package(Vulkan)` finds everything; on a plain toolchain, generate the
+  import library from the vendored `tools/vulkan-1.def` —
+  `lib /def:vulkan-1.def /machine:x64 /out:vulkan-1.lib` (MSVC) or
+  `x86_64-w64-mingw32-dlltool -d tools/vulkan-1.def -l libvulkan-1.dll.a -D vulkan-1.dll`
+  (MinGW) — and configure with `-DVulkan_INCLUDE_DIR=<Vulkan headers>` and
+  `-DVulkan_LIBRARY=<import library>`.
+- **Cross-compile from Linux**: install `x86_64-w64-mingw32-gcc` and Windows
+  Vulkan headers (e.g. the `mingw-w64-vulkan-headers` AUR package, or the
+  Khronos Vulkan-Headers), then configure with
+  `-DCMAKE_TOOLCHAIN_FILE=tools/mingw-w64-toolchain.cmake` (this also
+  statically links the mingw runtime) plus the same Vulkan variables. Point
+  `Vulkan_INCLUDE_DIR` at a directory containing only `vulkan/` and `vk_video/`;
+  using the host's `/usr/include` does not work for cross-compiling because its
+  libc headers shadow MinGW's.
+
+The exe is built as a Windows GUI-subsystem binary, so it does not open a
+console window. When launched from an existing terminal (`cmd`, PowerShell,
+or Wine's console) it attaches to that console so `fprintf(stderr, ...)`
+diagnostics remain visible; when double-clicked, fatal startup errors are
+shown in a message box. Configure with `-DSPRUCE_DEMO_CONSOLE=ON` to build
+the old console-subsystem variant for debugging.
+
+## Quick start
+
+```c
+#include <spruce/spruce.h>
+#include <stdio.h>
+
+static void on_click(const SpSignal *sig, void *ud) {
+    int *clicks = (int *)ud;
+    (*clicks)++;
+    printf("clicked %d times (emitter: %s)\n", *clicks,
+           sp_node_get_name(sig->emitter));
+}
+
+int main(void) {
+    SpUi *ui = sp_ui_create(NULL); /* NULL = default dark theme */
+    SpNode *root = sp_ui_root(ui);
+
+    SpNode *panel = sp_panel_create(root);
+    sp_node_set_size(panel, sp_px(320), sp_auto());
+
+    SpNode *title = sp_label_create(panel, "Spruce");
+    sp_label_set_font(title, sp_ui_theme(ui)->font_title);
+
+    int clicks = 0;
+    SpNode *button = sp_button_create(panel, "Click me");
+    sp_button_set_variant(button, SP_BUTTON_PRIMARY);
+    sp_node_set_name(button, "click_button");
+    sp_signal_connect(button, SP_SIGNAL_PRESSED, on_click, &clicks, NULL);
+
+    /* Events are queued and processed by the next sp_ui_frame(). */
+    SpEvent ev = { .type = SP_EVENT_POINTER_MOVE, .pointer = { 60, 80 } };
+    sp_ui_handle_event(ui, &ev);
+
+    const SpDrawList *draw = sp_ui_frame(ui, 800, 600, 1.0f / 60.0f);
+    SpFrame frame = sp_ui_get_frame(ui, 1.0f); /* hand to a renderer */
+    printf("%u commands, %u shape verts, %u text verts\n",
+           draw->cmd_count, draw->shape_vertex_count, draw->text_vertex_count);
+    printf("next timeout: %d ms\n", sp_ui_next_timeout_ms(ui));
+
+    (void)frame;
+    sp_ui_destroy(ui);
+    return 0;
+}
+```
+
+## Core concepts
+
+### Nodes and tree
+
+All widgets are `SpNode`s created under a parent. The root node fills the
+window (`sp_ui_root(ui)`). `sp_node_destroy()` destroys a subtree; it is
+immediate outside a frame and deferred to frame end when called during a
+signal handler (including from `"destroyed"` handlers).
+
+Generic API lives in `include/spruce/node.h`:
+
+- Tree: `sp_node_create`, `sp_node_destroy`, `sp_node_get_parent/child_count/child`
+- Identity: `sp_node_set/get_name`, `sp_node_set/get_userdata`
+- Flags: `visible`, `enabled` (disables the whole subtree for input),
+  `mouse_filter` (`SP_MOUSE_PASS`, `SP_MOUSE_STOP`, `SP_MOUSE_IGNORE`),
+  `focusable`, `cursor`, custom paint callback
+- State queries: rect/size, hovered, active, focus, `sp_node_grab_focus`,
+  `sp_node_release_focus`
+- Layout setters and visual style overrides (see below)
+
+### Layout
+
+Layout is a compact flexbox-like system. Each node has:
+
+- `direction`: `SP_DIR_COLUMN` (default) or `SP_DIR_ROW`
+- `width`/`height`: `sp_auto()`, `sp_px(v)`, `sp_percent(p)`
+- `min_size`/`max_size`, `grow` (share free main-axis space)
+- `padding(l,t,r,b)`, `margin(l,t,r,b)`, `gap`
+- `align` (cross axis): START, CENTER, END, STRETCH
+- `justify` (main axis): START, CENTER, END, SPACE_BETWEEN
+- `clip`: clip children to this node's rect
+
+Widgets have sensible preferred sizes (buttons/inputs use theme
+`control_height`, labels measure their text and wrap when constrained).
+
+`SP_NODE_SCROLL` clips its children, measures content, and scrolls on both
+axes with eased offsets. It handles wheel input plus draggable scrollbars.
+
+### Style overrides
+
+Unset fields fall back to widget/theme defaults:
+
+```c
+sp_node_set_background(node, color);
+sp_node_set_background_gradient(node, top, bottom);
+sp_node_clear_background(node);
+sp_node_set_border(node, color, width);
+sp_node_clear_border(node);
+sp_node_set_radius(node, radius);
+sp_node_set_shadow(node, color, blur, dx, dy);
+sp_node_clear_shadow(node);
+```
+
+### Widgets
+
+| Constructor | Signals (beyond base signals) |
+|---|---|
+| `sp_box_create`, `sp_row_create`, `sp_column_create`, `sp_panel_create` | — |
+| `sp_label_create(parent, text)` | — |
+| `sp_button_create(parent, text)` | `pressed`, `toggled` (bool, toggle mode) |
+| `sp_checkbox_create(parent, text)` | `toggled` (bool) |
+| `sp_slider_create(parent, min, max, value)` | `value_changed` (double), `drag_started`, `drag_ended` |
+| `sp_text_input_create(parent, placeholder)` | `text_changed` (const char *), `text_submitted` (const char *) |
+| `sp_progress_create(parent, value)` | — |
+| `sp_scroll_create(parent)` | `scrolled` (`SpVec2` target offset) |
+
+Setters that change state (`sp_button_set_active`, `sp_checkbox_set_checked`,
+`sp_slider_set_value`, `sp_text_input_set_text`) emit the corresponding signal
+when the value changes; `*_no_signal` variants do not.
+
+### Signals
+
+Every node declares the base signals:
+
+- `destroyed` (payload `ptr` = emitter)
+- `pointer_entered`, `pointer_exited`, `pointer_down`, `pointer_up`,
+  `clicked` (payload `SpPointerInfo`)
+- `focus_entered`, `focus_exited`
+- `key_down` (payload `SpKeyInfo`)
+
+```c
+SpConnection conn;
+sp_signal_connect(emitter, "pressed", handler, userdata, &conn);
+sp_signal_disconnect(conn);           /* safe from handlers, idempotent */
+sp_signal_disconnect_all(emitter, NULL); /* all signals; or pass a name */
+
+sp_node_define_signal(node, "my_signal");
+sp_signal_emit(node, "my_signal", (SpSignalData){ .i = 42 });
+```
+
+Connecting to an undeclared signal logs `[spruce] unknown signal ...` and
+returns `false`. Emitting snapshots the handler list: handlers connected during
+an emission run on the next emission; disconnected handlers are skipped; and if
+a handler destroys the emitter, the remaining handlers for that emission are
+not called. Hub lifetimes are refcounted so this is memory-safe.
+
+### Input and frames
+
+`sp_ui_handle_event(ui, &event)` queues an `SpEvent` (pointer, wheel, key,
+text, modifiers, focus, resize, quit). Events are processed in order inside
+`sp_ui_frame(ui, width, height, dt)`:
+
+1. Layout (measure + arrange)
+2. Reset draw list; process queued events (hover, capture, click, focus, Tab
+   traversal, key/text dispatch, wheel scrolling)
+3. Re-layout if the tree changed during event processing
+4. Animation smoothing (hover/press transitions, scroll easing, caret clock)
+5. Paint into the draw list
+6. Process deferred destroys
+7. Compute `sp_ui_next_timeout_ms()`:
+   `0` = animating, `>0` = caret blink timer, `-1` = idle
+
+Pointer capture routes drags to the pressed widget. `Tab` / `Shift+Tab` move
+focus among focusable widgets; `ui->focus_visible` toggles focus rings (shown
+for keyboard navigation, hidden after pointer presses). Fonts are measured and
+glyphs rasterized lazily into `ui->atlas` during layout/paint.
+
+### Fonts and text
+
+- `sp_font_load_file(ui, path, size)` and `sp_font_load_memory(...)` create
+  fonts owned by the UI context.
+- Theme font slots (`font_body`, `font_bold`, `font_title`, `font_small`,
+  `font_mono`) default to built-in Inter / JetBrains Mono subsets.
+- Text is UTF-8; labels support wrapping and three alignments.
+- The glyph atlas is single-channel R8 coverage (`SpAtlas`). Renderers upload
+  `atlas->pixels` whenever `atlas->generation` changes.
+- Call `sp_ui_set_pixel_scale(ui, content_scale)` before `sp_ui_frame()` with
+  the window's content scale (e.g. `sp_window_get_content_scale()`). Glyphs
+  are rasterized at `font size * pixel_scale` and snapped to device pixels so
+  text stays crisp on HiDPI displays; layout metrics stay in logical units.
+  When the scale changes the glyph cache and atlas are reset and the atlas is
+  rebuilt on the next frame.
+
+### Theme
+
+`sp_theme_dark()` and `sp_theme_light()` return full palettes and metrics.
+`sp_ui_theme(ui)` returns a mutable pointer (effective next frame);
+`sp_ui_set_theme(ui, &theme)` swaps the theme while keeping fonts for slots
+left `NULL`.
+
+## Rendering contract (Vulkan and Metal backends)
+
+`sp_ui_get_frame(ui, pixel_scale)` returns an `SpFrame` with the draw list,
+atlas, logical size, pixel scale and clear color.
+
+`SpDrawList` stores:
+
+- **Shape vertices** (`SpShapeVertex`, 48 bytes): quads describing a rounded
+  box SDF. The fragment shader computes the signed distance from
+  `(lx, ly)` to a rounded box of half-extents `(hx, hy)`; `color`/`color2` give
+  a vertical fill gradient; `border_color`/`border` give an outline (outer
+  coverage minus inner); `softness > 0` produces a blurred shadow over the
+  expanded quad. Alpha is straight (non-premultiplied).
+- **Text vertices** (`SpTextVertex`, 20 bytes): textured quads with UVs into
+  the R8 atlas; coverage multiplies the vertex color alpha.
+- **Commands** (`SpDrawCmd`): pipeline (`SP_PIPELINE_SHAPE` / `SP_PIPELINE_TEXT`),
+  index range within the pipeline's index buffer, and a logical scissor rect.
+  Adjacent draws with the same pipeline and clip are batched.
+
+Colors are packed RGBA8 as `r | g<<8 | b<<16 | a<<24`. Coordinates are logical
+UI units; the renderer maps them to framebuffer pixels using `SpFrame.scale`.
+Both backends use dynamic viewport/scissor (or their equivalents), a logical
+size passed like a push constant, an UNORM BGRA8 target and a single R8_UNORM
+atlas texture with linear sampling, so the two renderers produce matching
+output; `spruce_parity` verifies this pixel-for-pixel on macOS.
+
+## Platform backends
+
+- **Wayland** (`src/platform/wayland/`): xdg-shell (configure handshake,
+  restore-size on un-maximize, wm_base ping), HiDPI content scale via
+  wl_output scale + wl_surface.preferred_buffer_scale (compositor v6) +
+  fractional-scale-v1, `SP_EVENT_SCALE` when it changes; wl_seat v8 pointer
+  with frame-based wheel aggregation (axis_value120 detents > discrete >
+  smooth deltas), xkbcommon keymaps, wl_cursor themes that scale with the
+  content scale, software key repeat (repeat_info + focus-entry seeding),
+  zxdg_decoration_v1 server-side decoration request, output/seat hotplug
+  (registry global_remove), window ops (iconify/maximize/fullscreen), and a
+  prepare_read/poll/read_events event loop with protocol-error reporting.
+  Known gap: IME (zwp_text_input_v3) is not implemented yet — plain UTF-8
+  text events only.
+- **macOS** (`src/platform/macos/`): AppKit window with a CAMetalLayer-backed
+  content view, full NSEvent translation (mouse/scroll/keyboard/text with
+  UTF-8 composition), `backingScaleFactor` for sharp Retina output (with
+  `SP_EVENT_SCALE` on backing changes), window ops (miniaturize/zoom/
+  fullscreen), standard app menu. Known gap: IME (`NSTextInputClient`) is not
+  implemented yet, so CJK input methods do not compose — same functional gap
+  as Wayland.
+- **Windows** (`src/platform/win32/`): plain Win32 (user32) window and message
+  loop feeding the same `SpEvent` stream, rendered with the Vulkan renderer
+  via `VK_KHR_win32_surface`. Per-Monitor V2 DPI awareness (resolved at
+  runtime, system-DPI fallback for older Windows and Wine); content scale is
+  the window DPI / 96, `WM_DPICHANGED` fires `SP_EVENT_SCALE` and re-fits the
+  window, and sizes are logical = client pixels / scale. Wheel: detents are
+  forwarded as ±10 per notch (identical to the Wayland value120 scaling),
+  positive dy = up / dx = left. Keyboard: VK-to-SpKey map, native repeat
+  (`KF_REPEAT`), `WM_CHAR` UTF-16 text with surrogate pairs converted to
+  UTF-8, Control chords treated as shortcuts. `SetCapture` keeps drags feeding
+  pointer moves outside the client area, `TrackMouseEvent` drives
+  enter/leave, fullscreen is a borderless monitor-rect toggle, and window ops
+  (iconify/maximize/fullscreen) mirror the other backends. Known gap: IME
+  (Imm32) is not implemented yet — same functional gap as the other backends.
+
+## Roadmap
+
+- Clipboard (wl_data_device / NSPasteboard / Win32 clipboard) and IME
+  (zwp_text_input_v3 / NSTextInputClient / Imm32) for text input; multiline
+  text input
+- Runtime font size/weight construction on theme
+
+## Fonts
+
+Inter and JetBrains Mono subsets are distributed under the SIL Open Font
+License 1.1; see `assets/fonts/OFL-Inter.txt` and
+`assets/fonts/OFL-JetBrainsMono.txt`. `stb_truetype.h` is public domain / MIT
+(see header).

@@ -12,7 +12,7 @@
  *   - one frame in flight: a dispatch semaphore released by the previous
  *     command buffer's completion handler (analogous to the Vulkan fence)
  * The vertex shaders flip y when converting logical coordinates to clip
- * space (Metal clip space is y-up; see shaders/*.metal).
+ * space (Metal clip space is y-up; see the Metal shaders).
  */
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -174,7 +174,7 @@ static MTLVertexDescriptor *text_vertex_desc(void) {
 /* Grows like ensure_buf() in the Vulkan renderer: power-of-two capacity,
  * reused while large enough. Callers must hold the in_flight semaphore, so
  * releasing a replaced buffer (done by ARC on reassignment) is safe. */
-static bool ensure_buffer(SpMetalRenderer *r, id<MTLBuffer> *buf, NSUInteger *cap,
+static bool ensure_buffer(SpMetalRenderer *r, id<MTLBuffer> __strong *buf, NSUInteger *cap,
                           NSUInteger need, NSString *label) {
     if (*buf && *cap >= need) return true;
     NSUInteger ncap = *cap ? *cap : 4096;
@@ -430,7 +430,7 @@ bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
     id<MTLCommandBuffer> cb = [r->queue commandBuffer];
     cb.label = @"spruce frame";
     dispatch_semaphore_t sem = r->in_flight;
-    [cb addCompletionHandler:^(id<MTLCommandBuffer> _) {
+    [cb addCompletedHandler:^(id<MTLCommandBuffer> _) {
         dispatch_semaphore_signal(sem);
     }];
 
@@ -452,7 +452,7 @@ bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
     /* Push-constant analog: logical size in logical units, like the Vulkan
      * vertex-stage push constant block { float logical_size[2] }. */
     float logical[2] = { frame->width, frame->height };
-    [enc setVertexBytes:logical length:sizeof(logical) atIndex:0];
+    [enc setVertexBytes:logical length:sizeof(logical) atIndex:1];
 
     int cur_pipeline = -1;
     float sx = (float)px_w / frame->width;
@@ -483,11 +483,9 @@ bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
             if (dc->pipeline == SP_PIPELINE_SHAPE) {
                 [enc setRenderPipelineState:r->pipe_shape];
                 [enc setVertexBuffer:r->shape_vb offset:0 atIndex:0];
-                [enc setIndexBuffer:r->shape_ib indexType:MTLIndexTypeUInt32 indexBufferOffset:0];
             } else {
                 [enc setRenderPipelineState:r->pipe_text];
                 [enc setVertexBuffer:r->text_vb offset:0 atIndex:0];
-                [enc setIndexBuffer:r->text_ib indexType:MTLIndexTypeUInt32 indexBufferOffset:0];
                 [enc setFragmentTexture:r->atlas atIndex:0];
                 [enc setFragmentSamplerState:r->sampler atIndex:0];
             }

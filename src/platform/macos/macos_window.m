@@ -100,8 +100,8 @@ static uint32_t mods_from_flags(NSEventModifierFlags f) {
     return self;
 }
 
-+ (Class)layerClass {
-    return [CAMetalLayer class];
+- (CALayer *)makeBackingLayer {
+    return [CAMetalLayer layer];
 }
 
 - (BOOL)acceptsFirstResponder {
@@ -457,7 +457,7 @@ bool sp_window_native_surface(const SpWindow *win, SpNativeSurfaceType *type, vo
     CALayer *layer = view.layer;
     if (![layer isKindOfClass:[CAMetalLayer class]]) return false;
     if (type) *type = SP_NATIVE_MACOS;
-    if (display) *display = (void *)NSApp;
+    if (display) *display = (__bridge void *)NSApp;
     if (surface) *surface = (__bridge void *)layer;
     return true;
 }

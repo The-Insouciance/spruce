@@ -18,7 +18,7 @@ struct TextOut {
 };
 
 vertex TextOut ui_text_vert(TextIn in [[stage_in]],
-                            constant float2 &logical_size [[buffer(0)]]) {
+                            constant float2 &logical_size [[buffer(1)]]) {
     TextOut o;
     float2 ndc = float2(in.a_pos.x / logical_size.x * 2.0 - 1.0,
                         1.0 - in.a_pos.y / logical_size.y * 2.0);

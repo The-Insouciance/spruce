@@ -14,6 +14,7 @@ struct ShapeFragIn {
     float  v_radius       [[user(locn5)]];
     float  v_softness     [[user(locn6)]];
     float  v_border       [[user(locn7)]];
+    float  v_pixel_scale  [[user(locn8)]];
 };
 
 static float sd_round_box(float2 p, float2 half_size, float r) {
@@ -32,8 +33,12 @@ fragment float4 ui_shape_frag(ShapeFragIn in [[stage_in]]) {
         return float4(fill.rgb, fill.a * cov);
     }
 
-    float outer = clamp(0.5 - d, 0.0, 1.0);
-    float inner = clamp(0.5 - (d + in.v_border), 0.0, 1.0);
+    /* Evaluate edge coverage in device pixels so the anti-aliased band stays
+     * one physical pixel wide at any display scale. */
+    float ps = max(in.v_pixel_scale, 1e-4);
+    float dp = d * ps;
+    float outer = clamp(0.5 - dp, 0.0, 1.0);
+    float inner = clamp(0.5 - (dp + in.v_border * ps), 0.0, 1.0);
     float4 f = float4(fill.rgb, fill.a * inner);
     float4 b = float4(in.v_border_color.rgb,
                       in.v_border_color.a * clamp(outer - inner, 0.0, 1.0));

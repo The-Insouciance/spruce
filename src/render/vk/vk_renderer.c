@@ -38,6 +38,10 @@ typedef struct VkBuf {
 
 struct SpVkRenderer {
     VkInstance instance;
+#if defined(VK_EXT_debug_utils)
+    VkDebugUtilsMessengerEXT debug_messenger;
+    PFN_vkDestroyDebugUtilsMessengerEXT vkDestroyDebugUtilsMessengerEXT;
+#endif
     VkSurfaceKHR surface;
     VkPhysicalDevice phys;
     VkDevice device;
@@ -69,6 +73,7 @@ struct SpVkRenderer {
     VkFence fence;
     VkSemaphore image_available;
     bool submitted;
+    bool broken;
 
     VkDescriptorSetLayout set_layout;
     VkDescriptorPool desc_pool;
@@ -84,7 +89,9 @@ struct SpVkRenderer {
     VkSampler sampler;
     uint32_t atlas_w, atlas_h;
     uint64_t atlas_gen;
+    uint64_t atlas_pending_gen;
     bool atlas_ready;
+    bool atlas_pending;
     VkBuf upload;
 
     /* per-frame geometry buffers (host visible) */
@@ -197,6 +204,82 @@ static bool make_shader_module(SpVkRenderer *r, const uint32_t *code, size_t siz
     return true;
 }
 
+#if defined(VK_EXT_debug_utils) || \
+    (defined(__APPLE__) && defined(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
+static bool instance_extension_available(const char *name) {
+    uint32_t n = 0;
+    if (vkEnumerateInstanceExtensionProperties(NULL, &n, NULL) != VK_SUCCESS || n == 0)
+        return false;
+    VkExtensionProperties *props =
+        (VkExtensionProperties *)calloc(n, sizeof(VkExtensionProperties));
+    if (!props) return false;
+    bool found = false;
+    if (vkEnumerateInstanceExtensionProperties(NULL, &n, props) == VK_SUCCESS) {
+        for (uint32_t i = 0; i < n; i++) {
+            if (strcmp(props[i].extensionName, name) == 0) {
+                found = true;
+                break;
+            }
+        }
+    }
+    free(props);
+    return found;
+}
+#endif
+
+#if defined(VK_EXT_debug_utils)
+static bool instance_layer_available(const char *name) {
+    uint32_t n = 0;
+    if (vkEnumerateInstanceLayerProperties(&n, NULL) != VK_SUCCESS || n == 0) return false;
+    VkLayerProperties *props = (VkLayerProperties *)calloc(n, sizeof(VkLayerProperties));
+    if (!props) return false;
+    bool found = false;
+    if (vkEnumerateInstanceLayerProperties(&n, props) == VK_SUCCESS) {
+        for (uint32_t i = 0; i < n; i++) {
+            if (strcmp(props[i].layerName, name) == 0) {
+                found = true;
+                break;
+            }
+        }
+    }
+    free(props);
+    return found;
+}
+
+static VKAPI_ATTR VkBool32 VKAPI_CALL vk_debug_callback(
+    VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT types,
+    const VkDebugUtilsMessengerCallbackDataEXT *data, void *user_data) {
+    (void)types;
+    (void)user_data;
+    const char *level =
+        (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) ? "error" :
+        (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) ? "warn" : "info";
+    fprintf(stderr, "[spruce.vk][validation %s] %s\n", level,
+            data && data->pMessage ? data->pMessage : "(no message)");
+    return VK_FALSE;
+}
+#endif
+
+static bool device_extension_available(VkPhysicalDevice phys, const char *name) {
+    uint32_t n = 0;
+    if (vkEnumerateDeviceExtensionProperties(phys, NULL, &n, NULL) != VK_SUCCESS || n == 0)
+        return false;
+    VkExtensionProperties *props =
+        (VkExtensionProperties *)calloc(n, sizeof(VkExtensionProperties));
+    if (!props) return false;
+    bool found = false;
+    if (vkEnumerateDeviceExtensionProperties(phys, NULL, &n, props) == VK_SUCCESS) {
+        for (uint32_t i = 0; i < n; i++) {
+            if (strcmp(props[i].extensionName, name) == 0) {
+                found = true;
+                break;
+            }
+        }
+    }
+    free(props);
+    return found;
+}
+
 /* ---- instance / device / surface ------------------------------------------ */
 
 static const char *platform_surface_extension(SpVkSurfaceType type) {
@@ -218,7 +301,7 @@ static const char *platform_surface_extension(SpVkSurfaceType type) {
 
 static bool create_instance(SpVkRenderer *r, const SpVkSurfaceDesc *desc, char *err,
                             size_t err_size) {
-    const char *exts[2];
+    const char *exts[4];
     uint32_t ext_count = 0;
     if (desc->type != SP_VK_SURFACE_OFFSCREEN) {
         exts[ext_count++] = VK_KHR_SURFACE_EXTENSION_NAME;
@@ -243,14 +326,69 @@ static bool create_instance(SpVkRenderer *r, const SpVkSurfaceDesc *desc, char *
     memset(&ci, 0, sizeof(ci));
     ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     ci.pApplicationInfo = &ai;
+#if defined(__APPLE__) && defined(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)
+    /* MoltenVK is a portability driver: newer loaders only enumerate it when
+     * portability enumeration is requested. */
+    if (instance_extension_available(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {
+        exts[ext_count++] = VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME;
+        ci.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+    }
+#endif
+    const char *layers[1];
+    bool enable_validation = false;
+#if defined(VK_EXT_debug_utils)
+    const char *venv = getenv("SPRUCE_VK_VALIDATION");
+    if (venv && venv[0] && venv[0] != '0') {
+        static const char *const validation_layer = "VK_LAYER_KHRONOS_validation";
+        if (instance_layer_available(validation_layer) &&
+            instance_extension_available(VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {
+            layers[0] = validation_layer;
+            ci.enabledLayerCount = 1;
+            ci.ppEnabledLayerNames = layers;
+            exts[ext_count++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+            enable_validation = true;
+        } else {
+            fprintf(stderr,
+                    "[spruce.vk] SPRUCE_VK_VALIDATION set, but %s / %s is unavailable\n",
+                    validation_layer, VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+        }
+    }
+#endif
+    (void)layers;
+    (void)enable_validation;
     ci.enabledExtensionCount = ext_count;
-    ci.ppEnabledExtensionNames = exts;
+    ci.ppEnabledExtensionNames = ext_count ? exts : NULL;
 
     VkResult res = vkCreateInstance(&ci, NULL, &r->instance);
     if (res != VK_SUCCESS) {
         set_err(err, err_size, "vkCreateInstance failed (VkResult %d)", (int)res);
         return false;
     }
+#if defined(VK_EXT_debug_utils)
+    if (enable_validation) {
+        PFN_vkCreateDebugUtilsMessengerEXT create_messenger =
+            (PFN_vkCreateDebugUtilsMessengerEXT)vkGetInstanceProcAddr(
+                r->instance, "vkCreateDebugUtilsMessengerEXT");
+        r->vkDestroyDebugUtilsMessengerEXT =
+            (PFN_vkDestroyDebugUtilsMessengerEXT)vkGetInstanceProcAddr(
+                r->instance, "vkDestroyDebugUtilsMessengerEXT");
+        if (create_messenger && r->vkDestroyDebugUtilsMessengerEXT) {
+            VkDebugUtilsMessengerCreateInfoEXT dmci;
+            memset(&dmci, 0, sizeof(dmci));
+            dmci.sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT;
+            dmci.messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
+                                   VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT;
+            dmci.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
+                               VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
+                               VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT;
+            dmci.pfnUserCallback = vk_debug_callback;
+            if (create_messenger(r->instance, &dmci, NULL, &r->debug_messenger) !=
+                VK_SUCCESS) {
+                r->debug_messenger = VK_NULL_HANDLE;
+            }
+        }
+    }
+#endif
     return true;
 }
 
@@ -300,6 +438,16 @@ static bool create_surface(SpVkRenderer *r, const SpVkSurfaceDesc *desc, char *e
     return true;
 }
 
+static int device_type_rank(VkPhysicalDeviceType type) {
+    switch (type) {
+    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return 4;
+    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return 3;
+    case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: return 2;
+    case VK_PHYSICAL_DEVICE_TYPE_CPU: return 1;
+    default: return 0;
+    }
+}
+
 static bool pick_physical_device(SpVkRenderer *r, char *err, size_t err_size) {
     uint32_t count = 0;
     vkEnumeratePhysicalDevices(r->instance, &count, NULL);
@@ -309,11 +457,22 @@ static bool pick_physical_device(SpVkRenderer *r, char *err, size_t err_size) {
     }
     VkPhysicalDevice *devs = (VkPhysicalDevice *)calloc(count, sizeof(VkPhysicalDevice));
     if (!devs) return false;
-    vkEnumeratePhysicalDevices(r->instance, &count, devs);
+    VkResult eres = vkEnumeratePhysicalDevices(r->instance, &count, devs);
+    if (eres != VK_SUCCESS && eres != VK_INCOMPLETE) {
+        free(devs);
+        set_err(err, err_size, "vkEnumeratePhysicalDevices failed (%d)", (int)eres);
+        return false;
+    }
 
-    bool found = false;
-    for (uint32_t d = 0; d < count && !found; d++) {
+    VkPhysicalDevice best_phys = VK_NULL_HANDLE;
+    uint32_t best_family = 0;
+    int best_rank = -1;
+    for (uint32_t d = 0; d < count; d++) {
         VkPhysicalDevice pd = devs[d];
+        VkPhysicalDeviceProperties props;
+        vkGetPhysicalDeviceProperties(pd, &props);
+        int rank = device_type_rank(props.deviceType);
+        if (rank <= best_rank) continue;
         uint32_t qcount = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(pd, &qcount, NULL);
         VkQueueFamilyProperties *qs =
@@ -334,18 +493,21 @@ static bool pick_physical_device(SpVkRenderer *r, char *err, size_t err_size) {
                 vkGetPhysicalDeviceSurfacePresentModesKHR(pd, r->surface, &mcount, NULL);
                 if (fcount == 0 || mcount == 0) continue;
             }
-            r->phys = pd;
-            r->queue_family = q;
-            found = true;
+            best_phys = pd;
+            best_family = q;
+            best_rank = rank;
             break;
         }
         free(qs);
     }
     free(devs);
-    if (!found) {
-        set_err(err, err_size, "no Vulkan device with graphics+present queue and swapchain support");
+    if (best_phys == VK_NULL_HANDLE) {
+        set_err(err, err_size,
+                "no Vulkan device with a suitable graphics/present queue and swapchain support");
         return false;
     }
+    r->phys = best_phys;
+    r->queue_family = best_family;
     return true;
 }
 
@@ -358,14 +520,29 @@ static bool create_device(SpVkRenderer *r, char *err, size_t err_size) {
     qci.queueCount = 1;
     qci.pQueuePriorities = &prio;
 
-    const char *exts[1] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+    const char *exts[2];
+    uint32_t ext_count = 0;
+    if (!r->offscreen) {
+        if (!device_extension_available(r->phys, VK_KHR_SWAPCHAIN_EXTENSION_NAME)) {
+            set_err(err, err_size, "Vulkan device lacks %s", VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+            return false;
+        }
+        exts[ext_count++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+    }
+#if defined(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME)
+    /* Portability drivers (e.g. MoltenVK) require this extension to be enabled
+     * when they advertise it. */
+    if (device_extension_available(r->phys, VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME))
+        exts[ext_count++] = VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME;
+#endif
+
     VkDeviceCreateInfo ci;
     memset(&ci, 0, sizeof(ci));
     ci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     ci.queueCreateInfoCount = 1;
     ci.pQueueCreateInfos = &qci;
-    ci.enabledExtensionCount = 1;
-    ci.ppEnabledExtensionNames = exts;
+    ci.enabledExtensionCount = ext_count;
+    ci.ppEnabledExtensionNames = ext_count ? exts : NULL;
     if (vkCreateDevice(r->phys, &ci, NULL, &r->device) != VK_SUCCESS) {
         set_err(err, err_size, "vkCreateDevice failed");
         return false;
@@ -387,17 +564,26 @@ static bool pick_surface_format(SpVkRenderer *r) {
         return false;
     VkSurfaceFormatKHR *fmts = (VkSurfaceFormatKHR *)calloc(count, sizeof(VkSurfaceFormatKHR));
     if (!fmts) return false;
-    vkGetPhysicalDeviceSurfaceFormatsKHR(r->phys, r->surface, &count, fmts);
-    /* Prefer straight 8-bit UNORM in BGRA order; blending happens in UNORM
-     * space because the UI colors are already display-referred. */
+    VkResult fres = vkGetPhysicalDeviceSurfaceFormatsKHR(r->phys, r->surface, &count, fmts);
+    if (fres != VK_SUCCESS && fres != VK_INCOMPLETE) {
+        free(fmts);
+        return false;
+    }
+    /* Vulkan 1.0: a single VK_FORMAT_UNDEFINED entry means the surface has no
+     * preferred format and any supported format may be used. */
+    if (count == 1 && fmts[0].format == VK_FORMAT_UNDEFINED &&
+        fmts[0].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+        fmts[0].format = VK_FORMAT_B8G8R8A8_UNORM;
+    }
+    /* Only accept straight 8-bit UNORM formats with the sRGB nonlinear color
+     * space: blending happens in UNORM space because the UI colors are already
+     * display-referred, and the Metal backend uses the same math. An SRGB
+     * swapchain format would blend in linear space and diverge. */
     static const VkFormat prefs[] = {
         VK_FORMAT_B8G8R8A8_UNORM,
         VK_FORMAT_R8G8B8A8_UNORM,
-        VK_FORMAT_B8G8R8A8_SRGB,
-        VK_FORMAT_R8G8B8A8_SRGB,
     };
     bool ok = false;
-    r->swap_format = fmts[0].format;
     for (size_t p = 0; p < sizeof(prefs) / sizeof(prefs[0]) && !ok; p++) {
         for (uint32_t i = 0; i < count; i++) {
             if (fmts[i].format == prefs[p] &&
@@ -409,7 +595,7 @@ static bool pick_surface_format(SpVkRenderer *r) {
         }
     }
     free(fmts);
-    return true;
+    return ok;
 }
 
 /* ---- render pass / pipelines ---------------------------------------------- */
@@ -512,7 +698,7 @@ static bool create_pipeline_layout(SpVkRenderer *r) {
     VkPushConstantRange pcr;
     pcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
     pcr.offset = 0;
-    pcr.size = 2 * sizeof(float);
+    pcr.size = 4 * sizeof(float);
 
     VkPipelineLayoutCreateInfo ci;
     memset(&ci, 0, sizeof(ci));
@@ -748,7 +934,12 @@ static bool create_swapchain_resources(SpVkRenderer *r, uint32_t want_w, uint32_
     if (vkCreateSwapchainKHR(r->device, &ci, NULL, &r->swapchain) != VK_SUCCESS) return false;
 
     uint32_t n = 0;
-    vkGetSwapchainImagesKHR(r->device, r->swapchain, &n, NULL);
+    VkResult ires = vkGetSwapchainImagesKHR(r->device, r->swapchain, &n, NULL);
+    if ((ires != VK_SUCCESS && ires != VK_INCOMPLETE) || n == 0) {
+        vkDestroySwapchainKHR(r->device, r->swapchain, NULL);
+        r->swapchain = VK_NULL_HANDLE;
+        return false;
+    }
     r->images = (VkImage *)calloc(n, sizeof(VkImage));
     r->views = (VkImageView *)calloc(n, sizeof(VkImageView));
     r->fbs = (VkFramebuffer *)calloc(n, sizeof(VkFramebuffer));
@@ -767,7 +958,9 @@ static bool create_swapchain_resources(SpVkRenderer *r, uint32_t want_w, uint32_
         return false;
     }
     r->image_count = n;
-    vkGetSwapchainImagesKHR(r->device, r->swapchain, &n, r->images);
+    uint32_t got = n;
+    VkResult ires2 = vkGetSwapchainImagesKHR(r->device, r->swapchain, &got, r->images);
+    if ((ires2 != VK_SUCCESS && ires2 != VK_INCOMPLETE) || got != n) goto fail;
 
     VkSemaphoreCreateInfo sci;
     memset(&sci, 0, sizeof(sci));
@@ -917,6 +1110,9 @@ static void destroy_atlas_texture(SpVkRenderer *r) {
     r->sampler = VK_NULL_HANDLE;
     r->atlas_w = r->atlas_h = 0;
     r->atlas_ready = false;
+    r->atlas_pending = false;
+    r->atlas_gen = 0;
+    r->atlas_pending_gen = 0;
 }
 
 static bool create_atlas_texture(SpVkRenderer *r, uint32_t w, uint32_t h) {
@@ -991,6 +1187,7 @@ static bool create_atlas_texture(SpVkRenderer *r, uint32_t w, uint32_t h) {
     r->atlas_w = w;
     r->atlas_h = h;
     r->atlas_ready = false;
+    r->atlas_pending = false;
     return true;
 
 fail:
@@ -998,10 +1195,12 @@ fail:
     return false;
 }
 
-static bool upload_atlas(SpVkRenderer *r, const SpAtlas *atlas) {
+/* Stage the atlas in host-visible memory and record the transfer into this
+ * frame's command buffer, avoiding a separate submit + vkQueueWaitIdle. */
+static bool stage_atlas(SpVkRenderer *r, const SpAtlas *atlas) {
     if (!atlas || !atlas->pixels || atlas->width == 0 || atlas->height == 0) return false;
     if (r->atlas_ready && r->atlas_gen == atlas->generation && r->atlas_w == atlas->width &&
-        r->atlas_h == atlas->height)
+        r->atlas_h == atlas->height && !r->atlas_pending)
         return true;
     if (!r->atlas_image || r->atlas_w != atlas->width || r->atlas_h != atlas->height) {
         if (!create_atlas_texture(r, atlas->width, atlas->height)) return false;
@@ -1009,14 +1208,12 @@ static bool upload_atlas(SpVkRenderer *r, const SpAtlas *atlas) {
     VkDeviceSize bytes = (VkDeviceSize)atlas->width * atlas->height;
     if (!ensure_buf(r, &r->upload, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true)) return false;
     memcpy(r->upload.mapped, atlas->pixels, (size_t)bytes);
+    r->atlas_pending = true;
+    r->atlas_pending_gen = atlas->generation;
+    return true;
+}
 
-    vkResetCommandBuffer(r->cmd, 0);
-    VkCommandBufferBeginInfo bi;
-    memset(&bi, 0, sizeof(bi));
-    bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    if (vkBeginCommandBuffer(r->cmd, &bi) != VK_SUCCESS) return false;
-
+static void record_atlas_upload(SpVkRenderer *r, VkCommandBuffer cmd) {
     VkImageMemoryBarrier b;
     memset(&b, 0, sizeof(b));
     b.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -1031,7 +1228,7 @@ static bool upload_atlas(SpVkRenderer *r, const SpAtlas *atlas) {
     b.subresourceRange.layerCount = 1;
     b.srcAccessMask = r->atlas_ready ? VK_ACCESS_SHADER_READ_BIT : 0;
     b.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-    vkCmdPipelineBarrier(r->cmd,
+    vkCmdPipelineBarrier(cmd,
                          r->atlas_ready ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
                                         : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                          VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
@@ -1040,31 +1237,25 @@ static bool upload_atlas(SpVkRenderer *r, const SpAtlas *atlas) {
     memset(&region, 0, sizeof(region));
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     region.imageSubresource.layerCount = 1;
-    region.imageExtent.width = atlas->width;
-    region.imageExtent.height = atlas->height;
+    region.imageExtent.width = r->atlas_w;
+    region.imageExtent.height = r->atlas_h;
     region.imageExtent.depth = 1;
-    vkCmdCopyBufferToImage(r->cmd, r->upload.buf, r->atlas_image,
+    vkCmdCopyBufferToImage(cmd, r->upload.buf, r->atlas_image,
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
     b.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
     b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     b.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
     b.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-    vkCmdPipelineBarrier(r->cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
                          VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
-    if (vkEndCommandBuffer(r->cmd) != VK_SUCCESS) return false;
+}
 
-    VkSubmitInfo si;
-    memset(&si, 0, sizeof(si));
-    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.commandBufferCount = 1;
-    si.pCommandBuffers = &r->cmd;
-    if (vkQueueSubmit(r->queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) return false;
-    vkQueueWaitIdle(r->queue);
-
+static void commit_atlas_upload(SpVkRenderer *r) {
+    if (!r->atlas_pending) return;
     r->atlas_ready = true;
-    r->atlas_gen = atlas->generation;
-    return true;
+    r->atlas_gen = r->atlas_pending_gen;
+    r->atlas_pending = false;
 }
 
 /* ---- public API ----------------------------------------------------------- */
@@ -1083,13 +1274,19 @@ SpVkRenderer *sp_vk_create(const SpVkSurfaceDesc *surface, char *err, size_t err
     char msg[256] = { 0 };
     if (!create_instance(r, surface, msg, sizeof(msg)) ||
         !create_surface(r, surface, msg, sizeof(msg)) ||
-        !pick_physical_device(r, msg, sizeof(msg)) || !create_device(r, msg, sizeof(msg))) {
+        !pick_physical_device(r, msg, sizeof(msg))) {
         set_err(err, err_size, "%s", msg);
         sp_vk_destroy(r);
         return NULL;
     }
     if (!pick_surface_format(r)) {
-        set_err(err, err_size, "no surface formats available");
+        set_err(err, err_size,
+                "no supported surface format (need 8-bit UNORM with sRGB color space)");
+        sp_vk_destroy(r);
+        return NULL;
+    }
+    if (!create_device(r, msg, sizeof(msg))) {
+        set_err(err, err_size, "%s", msg);
         sp_vk_destroy(r);
         return NULL;
     }
@@ -1165,6 +1362,10 @@ void sp_vk_destroy(SpVkRenderer *r) {
         vkDestroyDevice(r->device, NULL);
     }
     if (r->instance) {
+#if defined(VK_EXT_debug_utils)
+        if (r->debug_messenger && r->vkDestroyDebugUtilsMessengerEXT)
+            r->vkDestroyDebugUtilsMessengerEXT(r->instance, r->debug_messenger, NULL);
+#endif
         if (r->surface) vkDestroySurfaceKHR(r->instance, r->surface, NULL);
         vkDestroyInstance(r->instance, NULL);
     }
@@ -1172,13 +1373,15 @@ void sp_vk_destroy(SpVkRenderer *r) {
 }
 
 void sp_vk_wait_idle(SpVkRenderer *r) {
-    if (r && r->device) vkDeviceWaitIdle(r->device);
+    if (!r || !r->device) return;
+    vkDeviceWaitIdle(r->device);
+    r->submitted = false;
 }
 
-bool sp_vk_readback_pixels(SpVkRenderer *r, uint8_t *out_rgba, size_t cap) {
+bool sp_vk_readback_pixels(SpVkRenderer *r, uint8_t *out_bgra, size_t cap) {
     if (!r || !r->offscreen || r->off_image == VK_NULL_HANDLE) return false;
     VkDeviceSize bytes = (VkDeviceSize)r->extent.width * r->extent.height * 4;
-    if (!out_rgba || (size_t)bytes > cap) return false;
+    if (!out_bgra || (size_t)bytes > cap) return false;
     if (r->submitted) {
         /* The frame must complete before the target image can be copied. */
         vkWaitForFences(r->device, 1, &r->fence, VK_TRUE, UINT64_MAX);
@@ -1212,12 +1415,44 @@ bool sp_vk_readback_pixels(SpVkRenderer *r, uint8_t *out_rgba, size_t cap) {
     si.pCommandBuffers = &r->cmd;
     if (vkQueueSubmit(r->queue, 1, &si, VK_NULL_HANDLE) != VK_SUCCESS) return false;
     vkQueueWaitIdle(r->queue);
-    memcpy(out_rgba, r->readback.mapped, (size_t)bytes);
+    memcpy(out_bgra, r->readback.mapped, (size_t)bytes);
     return true;
 }
 
+/* After vkAcquireNextImageKHR succeeds, image_available stays signaled until a
+ * submission waits on it. If rendering fails before that submission, consume
+ * the semaphore with an empty submission and mark the swapchain dirty so the
+ * acquired image is released when the swapchain is recreated next frame. */
+static void consume_image_available(SpVkRenderer *r) {
+    VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+    VkSubmitInfo si;
+    memset(&si, 0, sizeof(si));
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    si.waitSemaphoreCount = 1;
+    si.pWaitSemaphores = &r->image_available;
+    si.pWaitDstStageMask = &wait_stage;
+    if (vkQueueSubmit(r->queue, 1, &si, VK_NULL_HANDLE) == VK_SUCCESS) {
+        vkQueueWaitIdle(r->queue);
+        r->swapchain_dirty = true;
+        return;
+    }
+    /* Extremely unlikely: could not submit a consumer. Replace the semaphore
+     * after idling so it starts unsignaled again. */
+    vkDeviceWaitIdle(r->device);
+    if (r->image_available) vkDestroySemaphore(r->device, r->image_available, NULL);
+    r->image_available = VK_NULL_HANDLE;
+    VkSemaphoreCreateInfo sci;
+    memset(&sci, 0, sizeof(sci));
+    sci.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+    if (vkCreateSemaphore(r->device, &sci, NULL, &r->image_available) != VK_SUCCESS) {
+        r->image_available = VK_NULL_HANDLE;
+        r->broken = true;
+    }
+    r->swapchain_dirty = true;
+}
+
 bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame) {
-    if (!r || !frame || !frame->draw_list) return false;
+    if (!r || !frame || !frame->draw_list || r->broken) return false;
     if (frame->width <= 0.0f || frame->height <= 0.0f) return false;
     float scale = frame->scale > 0.0f ? frame->scale : 1.0f;
     uint32_t px_w = (uint32_t)lroundf(frame->width * scale);
@@ -1229,7 +1464,7 @@ bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame) {
         r->submitted = false;
     }
 
-    if (frame->atlas && !upload_atlas(r, frame->atlas)) return false;
+    if (frame->atlas && !stage_atlas(r, frame->atlas)) return false;
 
     if (r->offscreen) {
         /* recreate_swapchain analog: rebuild the target when the pixel size
@@ -1240,24 +1475,6 @@ bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame) {
     } else if (!r->swapchain || r->swapchain_dirty || r->extent.width != px_w ||
                r->extent.height != px_h) {
         if (!recreate_swapchain(r, px_w, px_h)) return false;
-    }
-
-    uint32_t img = 0;
-    VkResult ar = VK_SUCCESS;
-    bool need_recreate = false;
-    if (!r->offscreen) {
-        ar = VK_ERROR_OUT_OF_DATE_KHR;
-        for (int attempt = 0; attempt < 3; attempt++) {
-            ar = vkAcquireNextImageKHR(r->device, r->swapchain, UINT64_MAX, r->image_available,
-                                       VK_NULL_HANDLE, &img);
-            if (ar == VK_ERROR_OUT_OF_DATE_KHR) {
-                if (!recreate_swapchain(r, px_w, px_h)) return false;
-                continue;
-            }
-            break;
-        }
-        if (ar != VK_SUCCESS && ar != VK_SUBOPTIMAL_KHR) return false;
-        need_recreate = (ar == VK_SUBOPTIMAL_KHR);
     }
 
     const SpDrawList *dl = frame->draw_list;
@@ -1295,6 +1512,29 @@ bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame) {
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (vkBeginCommandBuffer(cmd, &bi) != VK_SUCCESS) return false;
 
+    if (r->atlas_pending) record_atlas_upload(r, cmd);
+
+    /* Acquire only after all allocations and command buffer setup succeeded,
+     * so the only failure paths after this point are recording/submission. */
+    uint32_t img = 0;
+    bool need_recreate = false;
+    bool acquired = false;
+    if (!r->offscreen) {
+        VkResult ar = VK_ERROR_OUT_OF_DATE_KHR;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            ar = vkAcquireNextImageKHR(r->device, r->swapchain, UINT64_MAX, r->image_available,
+                                       VK_NULL_HANDLE, &img);
+            if (ar == VK_ERROR_OUT_OF_DATE_KHR) {
+                if (!recreate_swapchain(r, px_w, px_h)) return false;
+                continue;
+            }
+            break;
+        }
+        if (ar != VK_SUCCESS && ar != VK_SUBOPTIMAL_KHR) return false;
+        acquired = true;
+        need_recreate = (ar == VK_SUBOPTIMAL_KHR);
+    }
+
     VkClearValue clear;
     memset(&clear, 0, sizeof(clear));
     SpColor cc = frame->clear_color;
@@ -1326,9 +1566,11 @@ bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame) {
 
     float sx = (float)r->extent.width / frame->width;
     float sy = (float)r->extent.height / frame->height;
-    float pc[2] = { frame->width, frame->height };
+    /* logical_size, device pixels per logical unit, padding */
+    float pc[4] = { frame->width, frame->height, sx, 0.0f };
     vkCmdPushConstants(cmd, r->pipe_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(pc), pc);
-    if (r->atlas_ready)
+    bool atlas_avail = (r->atlas_ready || r->atlas_pending) && r->atlas_view != VK_NULL_HANDLE;
+    if (atlas_avail)
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->pipe_layout, 0, 1,
                                 &r->desc_set, 0, NULL);
 
@@ -1336,7 +1578,8 @@ bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame) {
     for (uint32_t i = 0; i < dl->cmd_count; i++) {
         const SpDrawCmd *dc = &dl->cmds[i];
         if (dc->index_count == 0) continue;
-        if (dc->pipeline == SP_PIPELINE_TEXT && !r->atlas_ready) continue;
+        if (dc->pipeline != SP_PIPELINE_SHAPE && dc->pipeline != SP_PIPELINE_TEXT) continue;
+        if (dc->pipeline == SP_PIPELINE_TEXT && !atlas_avail) continue;
 
         int x0 = (int)floorf(dc->clip.x * sx);
         int y0 = (int)floorf(dc->clip.y * sy);
@@ -1374,7 +1617,10 @@ bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame) {
     }
 
     vkCmdEndRenderPass(cmd);
-    if (vkEndCommandBuffer(cmd) != VK_SUCCESS) return false;
+    if (vkEndCommandBuffer(cmd) != VK_SUCCESS) {
+        if (acquired) consume_image_available(r);
+        return false;
+    }
 
     if (r->offscreen) {
         /* No acquire/present: submit under the same single-fence discipline. */
@@ -1386,6 +1632,7 @@ bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame) {
         if (vkResetFences(r->device, 1, &r->fence) != VK_SUCCESS) return false;
         if (vkQueueSubmit(r->queue, 1, &si, r->fence) != VK_SUCCESS) return false;
         r->submitted = true;
+        commit_atlas_upload(r);
         return true;
     }
 
@@ -1402,9 +1649,16 @@ bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame) {
     si.pCommandBuffers = &cmd;
     si.signalSemaphoreCount = 1;
     si.pSignalSemaphores = &signal_sem;
-    if (vkResetFences(r->device, 1, &r->fence) != VK_SUCCESS) return false;
-    if (vkQueueSubmit(r->queue, 1, &si, r->fence) != VK_SUCCESS) return false;
+    if (vkResetFences(r->device, 1, &r->fence) != VK_SUCCESS) {
+        consume_image_available(r);
+        return false;
+    }
+    if (vkQueueSubmit(r->queue, 1, &si, r->fence) != VK_SUCCESS) {
+        consume_image_available(r);
+        return false;
+    }
     r->submitted = true;
+    commit_atlas_upload(r);
 
     VkPresentInfoKHR pi;
     memset(&pi, 0, sizeof(pi));
@@ -1419,6 +1673,7 @@ bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame) {
         need_recreate = true;
     } else if (pr != VK_SUCCESS) {
         fprintf(stderr, "[spruce.vk] vkQueuePresentKHR failed (%d)\n", (int)pr);
+        r->swapchain_dirty = true;
         return false;
     }
     if (need_recreate) r->swapchain_dirty = true;

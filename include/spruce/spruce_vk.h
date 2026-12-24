@@ -22,7 +22,9 @@ typedef struct SpVkSurfaceDesc {
     SpVkSurfaceType type;
     void *display;
     void *window;
-    /* SP_VK_SURFACE_OFFSCREEN only: target size in logical units and scale. */
+    /* SP_VK_SURFACE_OFFSCREEN only. width/height/scale are retained for source
+     * compatibility; the target is sized from the rendered SpFrame on each
+     * sp_vk_render() (width * scale by height * scale). */
     uint32_t width, height;
     float scale;
 } SpVkSurfaceDesc;
@@ -39,13 +41,14 @@ SP_API void sp_vk_destroy(SpVkRenderer *r);
  * The swapchain is created/recreated automatically when the pixel size
  * (frame width * scale) changes. Presents with FIFO pacing and waits for the
  * previous frame; returns false when the window has zero size or the
- * swapchain could not be presented this call. */
+ * swapchain could not be presented this call. Blends straight alpha into an
+ * opaque UNORM target (keep clear_color.a at 1.0 for correct compositing). */
 SP_API bool sp_vk_render(SpVkRenderer *r, const SpFrame *frame);
 
-/* Copy the last offscreen frame to `out_rgba` (BGRA8 bytes, top-left
+/* Copy the last offscreen frame to `out_bgra` (BGRA8 bytes, top-left
  * origin, width*height*4 entries). Offscreen renderers only; blocks until
  * the copy completes. */
-SP_API bool sp_vk_readback_pixels(SpVkRenderer *r, uint8_t *out_rgba, size_t cap);
+SP_API bool sp_vk_readback_pixels(SpVkRenderer *r, uint8_t *out_bgra, size_t cap);
 
 /* Block until the GPU has finished all submitted work. */
 SP_API void sp_vk_wait_idle(SpVkRenderer *r);

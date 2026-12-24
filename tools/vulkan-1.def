@@ -60,12 +60,17 @@ EXPORTS
     vkDestroySwapchainKHR
     vkDeviceWaitIdle
     vkEndCommandBuffer
+    vkEnumerateDeviceExtensionProperties
+    vkEnumerateInstanceExtensionProperties
+    vkEnumerateInstanceLayerProperties
     vkEnumeratePhysicalDevices
     vkFreeMemory
     vkGetBufferMemoryRequirements
     vkGetDeviceQueue
     vkGetImageMemoryRequirements
+    vkGetInstanceProcAddr
     vkGetPhysicalDeviceMemoryProperties
+    vkGetPhysicalDeviceProperties
     vkGetPhysicalDeviceQueueFamilyProperties
     vkGetPhysicalDeviceSurfaceCapabilitiesKHR
     vkGetPhysicalDeviceSurfaceFormatsKHR

@@ -8,6 +8,7 @@ layout(location = 4) in vec4 v_border_color;
 layout(location = 5) in float v_radius;
 layout(location = 6) in float v_softness;
 layout(location = 7) in float v_border;
+layout(location = 8) in float v_pixel_scale;
 
 layout(location = 0) out vec4 out_color;
 
@@ -28,8 +29,12 @@ void main() {
         return;
     }
 
-    float outer = clamp(0.5 - d, 0.0, 1.0);
-    float inner = clamp(0.5 - (d + v_border), 0.0, 1.0);
+    /* Evaluate edge coverage in device pixels so the anti-aliased band stays
+     * one physical pixel wide at any display scale. */
+    float ps = max(v_pixel_scale, 1e-4);
+    float dp = d * ps;
+    float outer = clamp(0.5 - dp, 0.0, 1.0);
+    float inner = clamp(0.5 - (dp + v_border * ps), 0.0, 1.0);
     vec4 f = vec4(fill.rgb, fill.a * inner);
     vec4 b = vec4(v_border_color.rgb, v_border_color.a * clamp(outer - inner, 0.0, 1.0));
 

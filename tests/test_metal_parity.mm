@@ -24,6 +24,7 @@
 #endif
 #include "parity_scene.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,12 +93,12 @@ static bool compare(const char *label, const uint8_t *a, const uint8_t *b, uint3
 
 static bool render_metal(SpUi *ui, const SpFrame *frame, uint8_t **out, size_t *out_size,
                          char *err, size_t err_size) {
+    (void)ui;
     SpMetalSurfaceDesc desc;
     memset(&desc, 0, sizeof(desc));
     desc.type = SP_METAL_SURFACE_OFFSCREEN;
-    desc.width = (uint32_t)frame->width;
-    desc.height = (uint32_t)frame->height;
-    desc.scale = frame->scale;
+    /* width/height/scale are intentionally left zero: offscreen targets are
+     * sized from the SpFrame, not from the descriptor. */
     SpMetalRenderer *m = sp_metal_create(&desc, err, err_size);
     if (!m) return false;
     if (!sp_metal_render(m, frame)) {
@@ -105,7 +106,10 @@ static bool render_metal(SpUi *ui, const SpFrame *frame, uint8_t **out, size_t *
         snprintf(err, err_size, "sp_metal_render failed");
         return false;
     }
-    size_t need = (size_t)desc.width * desc.height * 4;
+    float scale = frame->scale > 0.0f ? frame->scale : 1.0f;
+    uint32_t px_w = (uint32_t)lroundf(frame->width * scale);
+    uint32_t px_h = (uint32_t)lroundf(frame->height * scale);
+    size_t need = (size_t)px_w * px_h * 4;
     uint8_t *px = (uint8_t *)malloc(need);
     if (!px || !sp_metal_readback_pixels(m, px, need)) {
         free(px);
@@ -122,12 +126,12 @@ static bool render_metal(SpUi *ui, const SpFrame *frame, uint8_t **out, size_t *
 #ifdef SPRUCE_PARITY_WITH_VK
 static bool render_vk(SpUi *ui, const SpFrame *frame, uint8_t **out, size_t *out_size, char *err,
                       size_t err_size) {
+    (void)ui;
     SpVkSurfaceDesc desc;
     memset(&desc, 0, sizeof(desc));
     desc.type = SP_VK_SURFACE_OFFSCREEN;
-    desc.width = (uint32_t)frame->width;
-    desc.height = (uint32_t)frame->height;
-    desc.scale = frame->scale;
+    /* width/height/scale are intentionally left zero: offscreen targets are
+     * sized from the SpFrame, not from the descriptor. */
     SpVkRenderer *v = sp_vk_create(&desc, err, err_size);
     if (!v) return false;
     if (!sp_vk_render(v, frame)) {
@@ -135,7 +139,10 @@ static bool render_vk(SpUi *ui, const SpFrame *frame, uint8_t **out, size_t *out
         snprintf(err, err_size, "sp_vk_render failed");
         return false;
     }
-    size_t need = (size_t)desc.width * desc.height * 4;
+    float scale = frame->scale > 0.0f ? frame->scale : 1.0f;
+    uint32_t px_w = (uint32_t)lroundf(frame->width * scale);
+    uint32_t px_h = (uint32_t)lroundf(frame->height * scale);
+    size_t need = (size_t)px_w * px_h * 4;
     uint8_t *px = (uint8_t *)malloc(need);
     if (!px || !sp_vk_readback_pixels(v, px, need)) {
         free(px);
@@ -171,9 +178,12 @@ int main(int argc, char **argv) {
         sp_ui_destroy(ui);
         return 1;
     }
+    float pscale = frame.scale > 0.0f ? frame.scale : 1.0f;
+    uint32_t px_w = (uint32_t)lroundf(frame.width * pscale);
+    uint32_t px_h = (uint32_t)lroundf(frame.height * pscale);
     write_file("parity_metal.rgba", metal, metal_size);
-    write_meta("parity_metal", (uint32_t)frame.width, (uint32_t)frame.height);
-    printf("wrote parity_metal.rgba (%u x %u)\n", (uint32_t)frame.width, (uint32_t)frame.height);
+    write_meta("parity_metal", px_w, px_h);
+    printf("wrote parity_metal.rgba (%u x %u)\n", px_w, px_h);
 
     bool all_pass = true;
 
@@ -183,8 +193,8 @@ int main(int argc, char **argv) {
         uint8_t *vk = NULL;
         size_t vk_size = 0;
         if (render_vk(ui, &frame, &vk, &vk_size, err, sizeof(err))) {
-            all_pass &= compare("metal-vs-moltenvk", metal, vk, (uint32_t)frame.width,
-                                (uint32_t)frame.height, tol, "parity_diff.rgba");
+            all_pass &= compare("metal-vs-moltenvk", metal, vk, px_w, px_h, tol,
+                                "parity_diff.rgba");
             free(vk);
         } else {
             printf("[metal-vs-moltenvk] skipped: Vulkan unavailable (%s)\n", err);
@@ -203,8 +213,8 @@ int main(int argc, char **argv) {
                     metal_size);
             all_pass = false;
         } else {
-            all_pass &= compare("metal-vs-golden-linux", metal, gold, (uint32_t)frame.width,
-                                (uint32_t)frame.height, tol, "parity_diff.rgba");
+            all_pass &= compare("metal-vs-golden-linux", metal, gold, px_w, px_h, tol,
+                                "parity_diff.rgba");
         }
         free(gold);
     } else {

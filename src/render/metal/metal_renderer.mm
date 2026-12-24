@@ -63,20 +63,35 @@ struct SpMetalRenderer {
 /* ---- shader library -------------------------------------------------------- */
 
 static id<MTLLibrary> compile_library(id<MTLDevice> device, char *err, size_t err_size) {
-    /* All four stages live in one library; they are independent functions. */
-    NSString *src = [NSString stringWithFormat:
-        @"%s\n%s\n%s\n%s\n",
-        sp_msl_ui_shape_vert, sp_msl_ui_shape_frag,
-        sp_msl_ui_text_vert, sp_msl_ui_text_frag];
-    NSError *error = nil;
-    id<MTLLibrary> lib = [device newLibraryWithSource:src options:nil error:&error];
-    if (!lib) {
-        set_err(err, err_size, "Metal shader compile failed: %s",
-                error.localizedDescription.UTF8String ? error.localizedDescription.UTF8String
-                                                     : "unknown error");
-        return nil;
+    /* Source compilation is slow; cache the compiled library for the process
+     * so creating multiple renderers on the same device does not recompile. */
+    static NSObject *cache_lock = nil;
+    static id<MTLDevice> cached_device = nil;
+    static id<MTLLibrary> cached_library = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        cache_lock = [[NSObject alloc] init];
+    });
+    @synchronized(cache_lock) {
+        if (cached_library && cached_device == device) return cached_library;
+
+        /* All four stages live in one library; they are independent functions. */
+        NSString *src = [NSString stringWithFormat:
+            @"%s\n%s\n%s\n%s\n",
+            sp_msl_ui_shape_vert, sp_msl_ui_shape_frag,
+            sp_msl_ui_text_vert, sp_msl_ui_text_frag];
+        NSError *error = nil;
+        id<MTLLibrary> lib = [device newLibraryWithSource:src options:nil error:&error];
+        if (!lib) {
+            set_err(err, err_size, "Metal shader compile failed: %s",
+                    error.localizedDescription.UTF8String ? error.localizedDescription.UTF8String
+                                                         : "unknown error");
+            return nil;
+        }
+        cached_device = device;
+        cached_library = lib;
+        return lib;
     }
-    return lib;
 }
 
 /* ---- pipelines ------------------------------------------------------------- */
@@ -188,6 +203,20 @@ static bool ensure_buffer(SpMetalRenderer *r, id<MTLBuffer> __strong *buf, NSUIn
     return true;
 }
 
+static id<MTLTexture> make_offscreen_target(SpMetalRenderer *r, uint32_t w, uint32_t h) {
+    MTLTextureDescriptor *d = [[MTLTextureDescriptor alloc] init];
+    d.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    d.width = w;
+    d.height = h;
+    d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+    /* CPU readback: shared storage on unified-memory GPUs; managed (with an
+     * explicit blit synchronize before getBytes) on discrete GPUs. */
+    BOOL unified = NO;
+    if (@available(macOS 10.15, *)) unified = r->device.hasUnifiedMemory;
+    d.storageMode = unified ? MTLStorageModeShared : MTLStorageModeManaged;
+    return [r->device newTextureWithDescriptor:d];
+}
+
 /* ---- atlas ------------------------------------------------------------------ */
 
 static void destroy_atlas_texture(SpMetalRenderer *r) {
@@ -234,9 +263,8 @@ SpMetalRenderer *sp_metal_create(const SpMetalSurfaceDesc *surface, char *err, s
         set_err(err, err_size, "MACOS surface requires window = CAMetalLayer*");
         return NULL;
     }
-    if (surface->type == SP_METAL_SURFACE_OFFSCREEN &&
-        (surface->width == 0 || surface->height == 0)) {
-        set_err(err, err_size, "OFFSCREEN surface requires a nonzero size");
+    if (surface->type != SP_METAL_SURFACE_MACOS && surface->type != SP_METAL_SURFACE_OFFSCREEN) {
+        set_err(err, err_size, "unsupported Metal surface type (%d)", (int)surface->type);
         return NULL;
     }
 
@@ -298,28 +326,12 @@ SpMetalRenderer *sp_metal_create(const SpMetalSurfaceDesc *surface, char *err, s
         r->layer.framebufferOnly = YES; /* present path; parity uses OFFSCREEN */
         r->layer.maximumDrawableCount = 3; /* mirrors minImageCount + 1 */
     } else {
+        /* The offscreen target is created lazily in sp_metal_render from the
+         * SpFrame size, matching the Vulkan backend's behavior. */
         r->layer = nil;
-        r->target_w = surface->width;
-        r->target_h = surface->height;
-        float s = surface->scale > 0.0f ? surface->scale : 1.0f;
-        r->target_w = (uint32_t)lroundf((float)surface->width * s);
-        r->target_h = (uint32_t)lroundf((float)surface->height * s);
-        if (r->target_w == 0 || r->target_h == 0) {
-            set_err(err, err_size, "offscreen target has zero pixel size");
-            sp_metal_destroy(r);
-            return NULL;
-        }
-        MTLTextureDescriptor *d = [[MTLTextureDescriptor alloc] init];
-        d.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        d.width = r->target_w;
-        d.height = r->target_h;
-        d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-        r->target = [r->device newTextureWithDescriptor:d];
-        if (!r->target) {
-            set_err(err, err_size, "offscreen texture creation failed");
-            sp_metal_destroy(r);
-            return NULL;
-        }
+        r->target = nil;
+        r->target_w = 0;
+        r->target_h = 0;
     }
     return r;
 }
@@ -385,15 +397,10 @@ bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
         }
         drawable = [r->layer nextDrawable];
         if (!drawable) return false;
-    } else if (r->target_w != px_w || r->target_h != px_h) {
+    } else if (!r->target || r->target_w != px_w || r->target_h != px_h) {
         /* Offscreen target is recreated on size change (recreate_swapchain analog). */
         r->target = nil;
-        MTLTextureDescriptor *d = [[MTLTextureDescriptor alloc] init];
-        d.pixelFormat = MTLPixelFormatBGRA8Unorm;
-        d.width = px_w;
-        d.height = px_h;
-        d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-        r->target = [r->device newTextureWithDescriptor:d];
+        r->target = make_offscreen_target(r, px_w, px_h);
         if (!r->target) return false;
         r->target_w = px_w;
         r->target_h = px_h;
@@ -428,11 +435,8 @@ bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
     }
 
     id<MTLCommandBuffer> cb = [r->queue commandBuffer];
+    if (!cb) return false;
     cb.label = @"spruce frame";
-    dispatch_semaphore_t sem = r->in_flight;
-    [cb addCompletedHandler:^(id<MTLCommandBuffer> _) {
-        dispatch_semaphore_signal(sem);
-    }];
 
     MTLRenderPassDescriptor *rp = [MTLRenderPassDescriptor renderPassDescriptor];
     rp.colorAttachments[0].texture = tex;
@@ -446,20 +450,26 @@ bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
         cc.a < 0.0f ? 0.0f : (cc.a > 1.0f ? 1.0f : cc.a));
 
     id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rp];
+    if (!enc) return false;
     enc.label = @"spruce ui";
     [enc setViewport:(MTLViewport){ 0.0, 0.0, (double)px_w, (double)px_h, 0.0, 1.0 }];
 
-    /* Push-constant analog: logical size in logical units, like the Vulkan
-     * vertex-stage push constant block { float logical_size[2] }. */
-    float logical[2] = { frame->width, frame->height };
-    [enc setVertexBytes:logical length:sizeof(logical) atIndex:1];
-
-    int cur_pipeline = -1;
     float sx = (float)px_w / frame->width;
     float sy = (float)px_h / frame->height;
+    /* Push-constant analog: { logical_size, pixel_scale, pad } in logical
+     * units, matching the Vulkan push constant block. */
+    struct {
+        float logical_size[2];
+        float pixel_scale;
+        float pad;
+    } pcs = { { frame->width, frame->height }, sx, 0.0f };
+    [enc setVertexBytes:&pcs length:sizeof(pcs) atIndex:1];
+
+    int cur_pipeline = -1;
     for (uint32_t i = 0; i < dl->cmd_count; i++) {
         const SpDrawCmd *dc = &dl->cmds[i];
         if (dc->index_count == 0) continue;
+        if (dc->pipeline != SP_PIPELINE_SHAPE && dc->pipeline != SP_PIPELINE_TEXT) continue;
         if (dc->pipeline == SP_PIPELINE_TEXT && !r->atlas_ready) continue;
 
         /* Same scissor conversion as the Vulkan renderer. */
@@ -499,23 +509,38 @@ bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
     }
     [enc endEncoding];
 
+    dispatch_semaphore_t sem = r->in_flight;
+    [cb addCompletedHandler:^(id<MTLCommandBuffer> _) {
+        dispatch_semaphore_signal(sem);
+    }];
     if (drawable) [cb presentDrawable:drawable];
     [cb commit];
     r->submitted = true;
     return true;
 }
 
-bool sp_metal_readback_pixels(SpMetalRenderer *r, uint8_t *out_rgba, size_t cap) {
+bool sp_metal_readback_pixels(SpMetalRenderer *r, uint8_t *out_bgra, size_t cap) {
     if (!r || r->layer || !r->target) return false; /* offscreen only */
     size_t need = (size_t)r->target_w * r->target_h * 4;
-    if (!out_rgba || cap < need) return false;
+    if (!out_bgra || cap < need) return false;
     if (r->submitted) {
         dispatch_semaphore_wait(r->in_flight, DISPATCH_TIME_FOREVER);
         r->submitted = false;
     }
-    /* -getBytes synchronizes CPU access to the texture contents; the target
-     * texture is BGRA8Unorm, matching the Vulkan readback byte order. */
-    [r->target getBytes:out_rgba
+    if (r->target.storageMode == MTLStorageModeManaged) {
+        /* Managed textures need a blit synchronize before CPU getBytes(). */
+        id<MTLCommandBuffer> cb = [r->queue commandBuffer];
+        if (!cb) return false;
+        id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+        if (!blit) return false;
+        [blit synchronizeResource:r->target];
+        [blit endEncoding];
+        [cb commit];
+        [cb waitUntilCompleted];
+    }
+    /* The target texture is BGRA8Unorm and getBytes() synchronizes CPU access
+     * to the texture contents; the byte order matches the Vulkan readback. */
+    [r->target getBytes:out_bgra
             bytesPerRow:r->target_w * 4
              fromRegion:MTLRegionMake2D(0, 0, r->target_w, r->target_h)
             mipmapLevel:0];

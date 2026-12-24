@@ -113,7 +113,7 @@ if(SPRUCE_BUILD_VK)
             set(src ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${shader})
             add_custom_command(
                 OUTPUT ${out_header}
-                COMMAND ${GLSLANG_VALIDATOR} -V --vn ${var} -o ${out_header} ${src}
+                COMMAND ${GLSLANG_VALIDATOR} -V --target-env vulkan1.0 --vn ${var} -o ${out_header} ${src}
                 DEPENDS ${src}
                 COMMENT "Compiling shader ${shader}"
                 VERBATIM

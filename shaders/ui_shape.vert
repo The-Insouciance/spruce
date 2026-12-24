@@ -10,8 +10,10 @@ layout(location = 6) in float a_radius;
 layout(location = 7) in float a_softness;
 layout(location = 8) in float a_border;
 
-layout(push_constant) uniform PushConstants {
+layout(push_constant) uniform ShapePushConstants {
     vec2 logical_size;
+    float pixel_scale;
+    float pad;
 } pc;
 
 layout(location = 0) out vec2 v_local;
@@ -22,6 +24,7 @@ layout(location = 4) out vec4 v_border_color;
 layout(location = 5) out float v_radius;
 layout(location = 6) out float v_softness;
 layout(location = 7) out float v_border;
+layout(location = 8) out float v_pixel_scale;
 
 void main() {
     vec2 ndc = a_pos / pc.logical_size * 2.0 - 1.0;
@@ -34,4 +37,5 @@ void main() {
     v_radius = a_radius;
     v_softness = a_softness;
     v_border = a_border;
+    v_pixel_scale = pc.pixel_scale;
 }

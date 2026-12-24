@@ -4,8 +4,10 @@ layout(location = 0) in vec2 a_pos;
 layout(location = 1) in vec2 a_uv;
 layout(location = 2) in vec4 a_color;
 
-layout(push_constant) uniform PushConstants {
+layout(push_constant) uniform TextPushConstants {
     vec2 logical_size;
+    float pixel_scale;
+    float pad;
 } pc;
 
 layout(location = 0) out vec2 v_uv;

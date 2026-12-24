@@ -85,9 +85,10 @@ groups, switches, search bars, square/circular color pickers and spinner).
 
 Requires CMake ≥ 3.16, a C11 compiler, Python 3 (only to embed fonts/shaders at
 build time) and libm. Linux needs the Wayland/xkbcommon dev packages; macOS
-needs Xcode Command Line Tools (Metal shaders are compiled at runtime, so no
-Metal build toolchain is required); Windows needs only a C11 toolchain plus
-Vulkan headers and a `vulkan-1` import library (see below).
+needs Xcode Command Line Tools (Metal shaders are compiled at runtime and
+cached for the process, so no Metal build toolchain is required); Windows
+needs only a C11 toolchain plus Vulkan headers and a `vulkan-1` import library
+(see below).
 
 ### Windows
 
@@ -343,10 +344,19 @@ atlas, logical size, pixel scale and clear color.
 
 Colors are packed RGBA8 as `r | g<<8 | b<<16 | a<<24`. Coordinates are logical
 UI units; the renderer maps them to framebuffer pixels using `SpFrame.scale`.
-Both backends use dynamic viewport/scissor (or their equivalents), a logical
-size passed like a push constant, an UNORM BGRA8 target and a single R8_UNORM
-atlas texture with linear sampling, so the two renderers produce matching
-output; `spruce_parity` verifies this pixel-for-pixel on macOS.
+The shape shader evaluates its anti-aliased edge band in device pixels (via a
+pixel-scale push constant), so rounded corners, borders and outlines stay ~1
+physical pixel wide on HiDPI/Retina displays. Both backends use dynamic
+viewport/scissor (or their equivalents), a logical size and pixel scale passed
+like push constants, an UNORM BGRA8 target and a single R8_UNORM atlas texture
+with linear sampling, so the two renderers produce matching output;
+`spruce_parity` verifies this pixel-for-pixel on macOS. Blending is straight
+alpha into an opaque target, so `clear_color.a` should be 1.0. Offscreen
+targets on both backends are sized from `SpFrame` (width/height × scale)
+rather than from the surface descriptor; readback returns tightly packed BGRA8
+bytes. Set `SPRUCE_VK_VALIDATION=1` to enable the Khronos validation layer
+(`VK_LAYER_KHRONOS_validation`) and `VK_EXT_debug_utils` message logging when
+the layer is installed.
 
 ## Platform backends
 

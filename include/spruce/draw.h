@@ -102,7 +102,9 @@ typedef struct SpAtlas {
 } SpAtlas;
 
 /* One frame handed to a renderer. `width`/`height` are logical UI units;
- * renderers target their own framebuffer size and derive the pixel scale. */
+ * renderers target their own framebuffer size and derive the pixel scale.
+ * Renderers blend straight-alpha output into an opaque UNORM target; keep
+ * `clear_color.a` at 1.0 for correct compositing. */
 typedef struct SpFrame {
     const SpDrawList *draw_list;
     const SpAtlas *atlas;

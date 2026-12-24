@@ -293,45 +293,43 @@ if(SPRUCE_BUILD_WAYLAND AND NOT APPLE AND NOT WIN32)
 endif()
 
 # ---------------------------------------------------------------------------
-# Demo application (Metal on macOS, Vulkan+Wayland on Linux, Vulkan+Win32 on Windows)
+# Application convenience layer (spruce_app): owns the window, UI context and
+# renderer (native Metal on macOS, Vulkan on Wayland/Win32) plus the frame
+# loop, so applications only contain UI code. Needs a renderer + platform
+# backend pair; the demos are built on top of it.
 # ---------------------------------------------------------------------------
-if(APPLE
-   AND SPRUCE_BUILD_DEMO
-   AND TARGET spruce_metal
-   AND TARGET spruce_macos)
+if(APPLE AND TARGET spruce_metal AND TARGET spruce_macos)
+    add_library(spruce_app STATIC src/app/app.c)
+    target_link_libraries(spruce_app PUBLIC spruce spruce_metal spruce_macos)
+elseif(WIN32 AND TARGET spruce_vk AND TARGET spruce_win32)
+    add_library(spruce_app STATIC src/app/app.c)
+    target_link_libraries(spruce_app PUBLIC spruce spruce_vk spruce_win32)
+elseif(NOT APPLE AND NOT WIN32 AND TARGET spruce_vk AND TARGET spruce_wayland)
+    add_library(spruce_app STATIC src/app/app.c)
+    target_link_libraries(spruce_app PUBLIC spruce spruce_vk spruce_wayland)
+else()
+    message(STATUS "Spruce: app convenience layer disabled (no renderer+platform backend pair)")
+endif()
+
+if(TARGET spruce_app AND NOT MSVC)
+    target_compile_options(spruce_app PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# ---------------------------------------------------------------------------
+# Demo applications, built on the spruce_app convenience layer
+# ---------------------------------------------------------------------------
+if(SPRUCE_BUILD_DEMO AND TARGET spruce_app)
     add_executable(spruce_demo examples/demo.c)
-    target_link_libraries(spruce_demo PRIVATE spruce spruce_metal spruce_macos)
-    if(TARGET spruce_vk)
-        # Optional: allows the parity test to cross-check against MoltenVK.
-        target_link_libraries(spruce_demo PRIVATE spruce_vk)
-    endif()
-    target_compile_options(spruce_demo PRIVATE -Wall -Wextra)
+    target_link_libraries(spruce_demo PRIVATE spruce_app)
     add_executable(spruce_widgets_demo examples/widgets_demo.c)
-    target_link_libraries(spruce_widgets_demo PRIVATE spruce spruce_metal spruce_macos)
-    if(TARGET spruce_vk)
-        target_link_libraries(spruce_widgets_demo PRIVATE spruce_vk)
-    endif()
-    target_compile_options(spruce_widgets_demo PRIVATE -Wall -Wextra)
-elseif(WIN32 AND SPRUCE_BUILD_DEMO AND TARGET spruce_vk AND TARGET spruce_win32)
-    add_executable(spruce_demo examples/demo.c)
-    target_link_libraries(spruce_demo PRIVATE spruce spruce_vk spruce_win32)
-    add_executable(spruce_widgets_demo examples/widgets_demo.c)
-    target_link_libraries(spruce_widgets_demo PRIVATE spruce spruce_vk spruce_win32)
-    if(NOT SPRUCE_DEMO_CONSOLE)
-        # GUI subsystem: no console window. The demo attaches to a parent
-        # terminal when launched from one so stderr diagnostics still show.
+    target_link_libraries(spruce_widgets_demo PRIVATE spruce_app)
+    if(WIN32 AND NOT SPRUCE_DEMO_CONSOLE)
+        # GUI subsystem: no console window. spruce_app attaches to a parent
+        # terminal when launched from one and surfaces fatal startup errors
+        # in a message box otherwise.
         set_target_properties(spruce_demo PROPERTIES WIN32_EXECUTABLE TRUE)
         set_target_properties(spruce_widgets_demo PROPERTIES WIN32_EXECUTABLE TRUE)
     endif()
-    if(NOT MSVC)
-        target_compile_options(spruce_demo PRIVATE -Wall -Wextra -Wpedantic)
-        target_compile_options(spruce_widgets_demo PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-elseif(SPRUCE_BUILD_DEMO AND TARGET spruce_vk AND TARGET spruce_wayland)
-    add_executable(spruce_demo examples/demo.c)
-    target_link_libraries(spruce_demo PRIVATE spruce spruce_vk spruce_wayland)
-    add_executable(spruce_widgets_demo examples/widgets_demo.c)
-    target_link_libraries(spruce_widgets_demo PRIVATE spruce spruce_vk spruce_wayland)
     if(NOT MSVC)
         target_compile_options(spruce_demo PRIVATE -Wall -Wextra -Wpedantic)
         target_compile_options(spruce_widgets_demo PRIVATE -Wall -Wextra -Wpedantic)

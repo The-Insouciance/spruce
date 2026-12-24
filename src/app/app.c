@@ -1,0 +1,254 @@
+/* Spruce - application convenience layer implementation (see spruce/app.h).
+ *
+ * Owns the window, UI context and renderer and runs the frame loop so
+ * applications only contain UI code. Renderer selection: native Metal on
+ * macOS, Vulkan on Wayland/Win32. */
+#if !defined(_WIN32)
+#define _POSIX_C_SOURCE 200809L /* clock_gettime(CLOCK_MONOTONIC) */
+#endif
+#include "spruce/app.h"
+#include "spruce/spruce_vk.h"
+#include "spruce/spruce_metal.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+struct SpApp {
+    SpWindow *window;
+    SpUi *ui;
+#if defined(__APPLE__)
+    SpMetalRenderer *renderer;
+#else
+    SpVkRenderer *renderer;
+#endif
+    double last_time;
+};
+
+/* ------------------------------------------------------------------------- */
+/* Platform plumbing the end developer should not have to write              */
+/* ------------------------------------------------------------------------- */
+
+#if defined(_WIN32)
+static bool sp__win_console;
+
+/* GUI-subsystem builds: attach to a parent terminal for diagnostics when
+ * launched from cmd/PowerShell; double-click launches get no console. */
+static void sp__attach_parent_console(void) {
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        freopen("CONOUT$", "w", stdout);
+        freopen("CONOUT$", "w", stderr);
+        sp__win_console = true;
+    }
+}
+
+/* Surface fatal errors when no console is attached (double-click launch). */
+static void sp__report_error(const char *title, const char *msg) {
+    if (!sp__win_console) MessageBoxA(NULL, msg, title, MB_OK | MB_ICONERROR);
+}
+#else
+static void sp__attach_parent_console(void) {}
+static void sp__report_error(const char *title, const char *msg) {
+    (void)title;
+    (void)msg;
+}
+#endif
+
+static double sp__now_seconds(void) {
+#if defined(_WIN32)
+    LARGE_INTEGER freq, counter;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&counter);
+    return (double)counter.QuadPart / (double)freq.QuadPart;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+#endif
+}
+
+/* Report a fatal startup error: copy to `err`, log to stderr and, when no
+ * console is attached (Windows GUI-subsystem launch, where stderr is
+ * invisible), show a message box. */
+static void sp__startup_error(char *err, size_t err_size, const char *box_title,
+                              const char *fmt, ...) {
+    char msg[384];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, ap);
+    va_end(ap);
+    if (err && err_size > 0)
+        snprintf(err, err_size, "%s", msg);
+    fprintf(stderr, "[spruce] %s\n", msg);
+    sp__report_error(box_title, msg);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Public API                                                                */
+/* ------------------------------------------------------------------------- */
+
+SpApp *sp_app_create(const SpAppDesc *desc, char *err, size_t err_size) {
+    SpAppDesc d;
+    if (desc)
+        d = *desc;
+    else
+        memset(&d, 0, sizeof(d));
+    const char *title = d.title ? d.title : "Spruce App";
+    uint32_t width = d.width ? d.width : 940;
+    uint32_t height = d.height ? d.height : 660;
+
+    sp__attach_parent_console();
+
+    SpApp *app = calloc(1, sizeof(*app));
+    if (!app) {
+        sp__startup_error(err, err_size, title, "out of memory");
+        return NULL;
+    }
+
+    app->window = sp_window_create(title, width, height);
+    if (!app->window) {
+        sp__startup_error(err, err_size, title, "failed to create a window");
+        free(app);
+        return NULL;
+    }
+
+    app->ui = sp_ui_create(d.theme);
+    if (!app->ui) {
+        sp__startup_error(err, err_size, title, "failed to create the UI context");
+        sp_window_destroy(app->window);
+        free(app);
+        return NULL;
+    }
+    if (d.event_listener)
+        sp_ui_set_event_listener(app->ui, d.event_listener, d.event_ud);
+
+    /* Renderer for the window's native surface: Metal on macOS, Vulkan on
+     * Wayland/Win32. */
+    SpNativeSurfaceType stype = SP_NATIVE_WAYLAND;
+    void *display = NULL;
+    void *surface = NULL;
+    if (!sp_window_native_surface(app->window, &stype, &display, &surface)) {
+        sp__startup_error(err, err_size, title, "window has no native surface");
+        sp_ui_destroy(app->ui);
+        sp_window_destroy(app->window);
+        free(app);
+        return NULL;
+    }
+
+    char rerr[256];
+#if defined(__APPLE__)
+    /* macOS: native Metal renderer on the window's CAMetalLayer. */
+    SpMetalSurfaceDesc rdesc;
+    memset(&rdesc, 0, sizeof(rdesc));
+    rdesc.type = SP_METAL_SURFACE_MACOS;
+    rdesc.window = surface;
+    app->renderer = sp_metal_create(&rdesc, rerr, sizeof(rerr));
+#else
+    SpVkSurfaceDesc rdesc;
+    memset(&rdesc, 0, sizeof(rdesc));
+    rdesc.type = stype == SP_NATIVE_WAYLAND ? SP_VK_SURFACE_WAYLAND : SP_VK_SURFACE_WIN32;
+    rdesc.display = display;
+    rdesc.window = surface;
+    app->renderer = sp_vk_create(&rdesc, rerr, sizeof(rerr));
+#endif
+    if (!app->renderer) {
+        sp__startup_error(err, err_size, title, "renderer init failed: %s", rerr);
+        sp_ui_destroy(app->ui);
+        sp_window_destroy(app->window);
+        free(app);
+        return NULL;
+    }
+
+    return app;
+}
+
+void sp_app_destroy(SpApp *app) {
+    if (!app)
+        return;
+    if (app->renderer) {
+#if defined(__APPLE__)
+        sp_metal_destroy(app->renderer);
+#else
+        sp_vk_destroy(app->renderer);
+#endif
+    }
+    if (app->ui)
+        sp_ui_destroy(app->ui);
+    if (app->window)
+        sp_window_destroy(app->window);
+    free(app);
+}
+
+bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud) {
+    if (!app || sp_window_should_close(app->window))
+        return false;
+
+    SpWindow *win = app->window;
+    SpUi *ui = app->ui;
+
+    uint32_t w = 0, h = 0;
+    sp_window_get_size(win, &w, &h);
+    float content_scale = sp_window_get_content_scale(win);
+    sp_ui_set_pixel_scale(ui, content_scale);
+
+    double now = sp__now_seconds();
+    float dt = (float)(now - app->last_time);
+    if (dt < 0.0f)
+        dt = 0.0f;
+    app->last_time = now;
+
+    if (frame)
+        frame(ui, ud);
+
+    sp_ui_frame(ui, (float)w, (float)h, dt);
+    sp_window_set_cursor(win, sp_ui_get_cursor(ui));
+
+    if (w > 0 && h > 0) {
+        SpFrame fr = sp_ui_get_frame(ui, content_scale);
+#if defined(__APPLE__)
+        sp_metal_render(app->renderer, &fr);
+#else
+        sp_vk_render(app->renderer, &fr);
+#endif
+    } else {
+        /* Minimized: wait for events without spinning. */
+        sp_window_pump(win, ui, -1);
+        return true;
+    }
+
+    int timeout = sp_ui_next_timeout_ms(ui);
+    /* Continuous animation reports 0 ms; pace it at ~60 fps. */
+    if (timeout == 0)
+        timeout = 16;
+    sp_window_pump(win, ui, timeout);
+    return true;
+}
+
+void sp_app_run(SpApp *app, SpAppFrameFn frame, void *ud) {
+    if (!app)
+        return;
+    /* Deliver initial configure/input events before the first frame. */
+    sp_window_pump(app->window, app->ui, 0);
+    app->last_time = sp__now_seconds();
+    while (sp_app_frame(app, frame, ud)) {}
+}
+
+SpWindow *sp_app_window(SpApp *app) {
+    return app ? app->window : NULL;
+}
+
+SpUi *sp_app_ui(SpApp *app) {
+    return app ? app->ui : NULL;
+}

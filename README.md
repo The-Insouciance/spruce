@@ -32,12 +32,17 @@ The core never includes Vulkan, Metal or OS headers.
   handler is deferred to the end of the frame; outside a frame it is immediate.
 - **Renderer-agnostic output**: `sp_ui_frame()` produces an `SpDrawList` of
   indexed shape/text vertices with clip commands; any renderer can consume it.
+- **Application layer**: `sp_app_create()` / `sp_app_run()` own the window,
+  renderer selection (Metal on macOS, Vulkan on Wayland/Win32), delta time,
+  HiDPI content scale, Windows console/message-box handling and the frame
+  loop — applications only build UI and react to signals.
 
 ## Repository layout
 
 ```
 include/spruce/     Public headers (umbrella: spruce.h)
 src/core/           UI core: tree, signals, layout, paint, widgets, fonts, input
+src/app/            Application convenience layer: window + renderer + frame loop
 src/render/vk/      Vulkan renderer (Wayland / Win32 / MoltenVK-Metal / offscreen)
 src/render/metal/   Native Metal renderer (macOS)
 src/platform/       wayland/, macos/ and win32/ window+input backends
@@ -79,9 +84,11 @@ MoltenVK (see MACOS.md).
 A core test executable (`spruce_tests`, ~650 checks over API/layout/widgets/
 draw) is built by default and wired into CTest.
 
-When a renderer and platform backend are available, two windowed demos are
-built: `spruce_demo` (general overview) and `spruce_widgets_demo` (radio
-groups, switches, search bars, square/circular color pickers and spinner).
+When a renderer and platform backend are available, the `spruce_app`
+convenience layer (see `include/spruce/app.h`) and two windowed demos built
+on it are added: `spruce_demo` (general overview) and `spruce_widgets_demo`
+(radio groups, switches, search bars, square/circular color pickers and
+spinner).
 
 Requires CMake ≥ 3.16, a C11 compiler, Python 3 (only to embed fonts/shaders at
 build time) and libm. Linux needs the Wayland/xkbcommon dev packages; macOS
@@ -118,13 +125,64 @@ The general demo (`spruce_demo`) runs three ways:
   libc headers shadow MinGW's.
 
 The exe is built as a Windows GUI-subsystem binary, so it does not open a
-console window. When launched from an existing terminal (`cmd`, PowerShell,
-or Wine's console) it attaches to that console so `fprintf(stderr, ...)`
-diagnostics remain visible; when double-clicked, fatal startup errors are
-shown in a message box. Configure with `-DSPRUCE_DEMO_CONSOLE=ON` to build
-the old console-subsystem variant for debugging.
+console window. `sp_app_create()` attaches to the parent terminal when
+launched from an existing one (`cmd`, PowerShell, or Wine's console) so
+`fprintf(stderr, ...)` diagnostics remain visible; when double-clicked, fatal
+startup errors are shown in a message box. Configure with
+`-DSPRUCE_DEMO_CONSOLE=ON` to build the old console-subsystem variant for
+debugging.
 
 ## Quick start
+
+```c
+/* app.c - a complete Spruce application */
+#include <spruce/app.h>
+#include <stdio.h>
+
+static void on_click(const SpSignal *sig, void *ud) {
+    int *clicks = (int *)ud;
+    (*clicks)++;
+    printf("clicked %d times (emitter: %s)\n", *clicks,
+           sp_node_get_name(sig->emitter));
+}
+
+int main(void) {
+    SpAppDesc desc = { .title = "Spruce", .width = 940, .height = 660 };
+    SpApp *app = sp_app_create(&desc, NULL, 0);
+    if (!app) return 1;
+
+    SpUi *ui = sp_app_ui(app);
+
+    SpNode *panel = sp_panel_create(sp_ui_root(ui));
+    sp_node_set_size(panel, sp_px(320), sp_auto());
+
+    SpNode *title = sp_label_create(panel, "Spruce");
+    sp_label_set_font(title, sp_ui_theme(ui)->font_title);
+
+    int clicks = 0;
+    SpNode *button = sp_button_create(panel, "Click me");
+    sp_button_set_variant(button, SP_BUTTON_PRIMARY);
+    sp_node_set_name(button, "click_button");
+    sp_signal_connect(button, SP_SIGNAL_PRESSED, on_click, &clicks, NULL);
+
+    sp_app_run(app, NULL, NULL); /* per-frame logic: pass an SpAppFrameFn */
+    sp_app_destroy(app);
+    return 0;
+}
+```
+
+The window, the platform renderer (native Metal on macOS, Vulkan on
+Wayland/Win32), Windows console attachment and fatal-error message boxes,
+monotonic delta time, HiDPI content scale, the event pump, animation/idle
+pacing and teardown are all owned by the `spruce_app` layer
+(`include/spruce/app.h`) — the application only builds the node tree and
+reacts to signals. Per-frame app logic (animations, live values) goes into
+an `SpAppFrameFn` callback passed to `sp_app_run()` (see
+`examples/demo.c`); `sp_app_frame()` offers a single-step variant for custom
+loops, and `sp_app_window()` / `sp_app_ui()` expose the owned low-level
+objects, so nothing is hidden behind the convenience layer.
+
+### Low-level, headless usage
 
 ```c
 #include <spruce/spruce.h>

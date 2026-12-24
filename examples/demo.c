@@ -1,34 +1,9 @@
-/* Spruce demo: retained-tree UI rendered with Vulkan (Linux) or Metal (macOS) */
-#define _POSIX_C_SOURCE 200809L
-#include <spruce/platform.h>
-#include <spruce/spruce.h>
-#include <spruce/spruce_vk.h>
-#include <spruce/spruce_metal.h>
+/* Spruce demo: retained-tree UI rendered by the platform's renderer
+ * (Metal on macOS, Vulkan on Wayland/Win32) via the spruce_app layer */
+#include <spruce/app.h>
 
 #include <math.h>
 #include <stdio.h>
-#include <string.h>
-#include <time.h>
-
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
-#if defined(_WIN32)
-static bool g_win_console;
-/* Surface fatal errors when no console is attached (double-click launch). */
-static void report_error(const char *msg) {
-    if (!g_win_console) MessageBoxA(NULL, msg, "Spruce Demo", MB_OK | MB_ICONERROR);
-}
-#else
-static void report_error(const char *msg) { (void)msg; }
-#endif
 
 static SpWindow *g_window;
 static SpUi *g_ui;
@@ -53,10 +28,17 @@ static void on_raw_event(const SpEvent *ev, void *ud) {
     }
 }
 
-static double now_seconds(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+/* Per-frame app logic: animate the progress bar while auto mode is on. */
+static void on_auto_frame(SpUi *ui, void *ud) {
+    (void)ud;
+    if (!g_auto_progress || !g_progress || !g_progress_slider)
+        return;
+    double v = 0.5 + 0.45 * sin(sp_ui_time(ui) * 2.0);
+    sp_progress_set_value(g_progress, v);
+    sp_slider_set_value_no_signal(g_progress_slider, v);
+    char buf[48];
+    snprintf(buf, sizeof(buf), "Progress: %d%%", (int)lround(v * 100.0));
+    sp_label_set_text(g_progress_label, buf);
 }
 
 static void on_click(const SpSignal *sig, void *ud) {
@@ -283,117 +265,17 @@ static void build_ui(SpUi *ui) {
 }
 
 int main(void) {
-#if defined(_WIN32)
-    /* GUI-subsystem build: attach to a parent terminal for diagnostics when
-     * launched from cmd/PowerShell; double-click launches get no console. */
-    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
-        freopen("CONOUT$", "w", stdout);
-        freopen("CONOUT$", "w", stderr);
-        g_win_console = true;
-    }
-#endif
-    SpWindow *win = sp_window_create("Spruce Demo", 940, 660);
-    if (!win) {
-        fprintf(stderr, "spruce_demo: failed to create a window\n");
-        report_error("Failed to create a window");
+    SpAppDesc desc = {.title = "Spruce Demo", .width = 940, .height = 660};
+    SpApp *app = sp_app_create(&desc, NULL, 0);
+    if (!app)
         return 1;
-    }
-    g_window = win;
 
-    SpUi *ui = sp_ui_create(NULL);
-    if (!ui) {
-        sp_window_destroy(win);
-        return 1;
-    }
-    g_ui = ui;
-    sp_ui_set_event_listener(ui, on_raw_event, NULL);
-    build_ui(ui);
+    g_window = sp_app_window(app);
+    g_ui = sp_app_ui(app);
+    sp_ui_set_event_listener(g_ui, on_raw_event, NULL);
+    build_ui(g_ui);
 
-    SpNativeSurfaceType stype = SP_NATIVE_WAYLAND;
-    void *display = NULL;
-    void *surface = NULL;
-    if (!sp_window_native_surface(win, &stype, &display, &surface)) {
-        fprintf(stderr, "spruce_demo: window has no native surface\n");
-        report_error("Window has no native surface");
-        sp_ui_destroy(ui);
-        sp_window_destroy(win);
-        return 1;
-    }
-
-    char err[256];
-#if defined(__APPLE__)
-    /* macOS: native Metal renderer on the window's CAMetalLayer. */
-    SpMetalSurfaceDesc rdesc;
-    memset(&rdesc, 0, sizeof(rdesc));
-    rdesc.type = SP_METAL_SURFACE_MACOS;
-    rdesc.window = surface;
-    SpMetalRenderer *r = sp_metal_create(&rdesc, err, sizeof(err));
-#else
-    SpVkSurfaceDesc rdesc;
-    memset(&rdesc, 0, sizeof(rdesc));
-    rdesc.type = stype == SP_NATIVE_WAYLAND ? SP_VK_SURFACE_WAYLAND : SP_VK_SURFACE_WIN32;
-    rdesc.display = display;
-    rdesc.window = surface;
-    SpVkRenderer *r = sp_vk_create(&rdesc, err, sizeof(err));
-#endif
-    if (!r) {
-        char msg[320];
-        snprintf(msg, sizeof(msg), "Renderer init failed: %s", err);
-        fprintf(stderr, "spruce_demo: renderer init failed: %s\n", err);
-        report_error(msg);
-        sp_ui_destroy(ui);
-        sp_window_destroy(win);
-        return 1;
-    }
-
-    sp_window_pump(win, ui, 0);
-    double last = now_seconds();
-    while (!sp_window_should_close(win)) {
-        uint32_t w = 0, h = 0;
-        sp_window_get_size(win, &w, &h);
-        float content_scale = sp_window_get_content_scale(win);
-        sp_ui_set_pixel_scale(ui, content_scale);
-        double now = now_seconds();
-        float dt = (float)(now - last);
-        if (dt < 0.0f) dt = 0.0f;
-        last = now;
-
-        if (g_auto_progress && g_progress && g_progress_slider) {
-            double v = 0.5 + 0.45 * sin(sp_ui_time(ui) * 2.0);
-            sp_progress_set_value(g_progress, v);
-            sp_slider_set_value_no_signal(g_progress_slider, v);
-            char buf[48];
-            snprintf(buf, sizeof(buf), "Progress: %d%%", (int)lround(v * 100.0));
-            sp_label_set_text(g_progress_label, buf);
-        }
-
-        sp_ui_frame(ui, (float)w, (float)h, dt);
-        sp_window_set_cursor(win, sp_ui_get_cursor(ui));
-
-        if (w > 0 && h > 0) {
-            SpFrame frame = sp_ui_get_frame(ui, content_scale);
-#if defined(__APPLE__)
-            sp_metal_render(r, &frame);
-#else
-            sp_vk_render(r, &frame);
-#endif
-        } else {
-            /* Minimized: wait for events without spinning. */
-            sp_window_pump(win, ui, -1);
-            continue;
-        }
-
-        int timeout = sp_ui_next_timeout_ms(ui);
-        if (g_auto_progress) timeout = timeout == 0 ? 0 : 16;
-        sp_window_pump(win, ui, timeout);
-    }
-
-#if defined(__APPLE__)
-    sp_metal_destroy(r);
-#else
-    sp_vk_destroy(r);
-#endif
-    sp_ui_destroy(ui);
-    sp_window_destroy(win);
+    sp_app_run(app, on_auto_frame, NULL);
+    sp_app_destroy(app);
     return 0;
 }

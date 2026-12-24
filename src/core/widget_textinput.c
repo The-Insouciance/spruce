@@ -326,17 +326,20 @@ void sp__textinput_update(SpNode *n, SpUi *ui, float dt) {
 void sp__textinput_paint(SpNode *n, SpPainter *p, SpUi *ui) {
     SpTheme *th = &ui->theme;
     bool enabled = sp__node_effective_enabled(n);
+    bool embedded = n->parent && n->parent->type == SP_NODE_SEARCH_BAR;
     float hov = sp__clamp(n->hover_t, 0.0f, 1.0f);
     float radius = (n->style.flags & SP_STYLE_RADIUS) ? n->style.radius : th->radius;
 
-    SpColor fill = sp_color_mix(th->surface, th->surface_hover, hov * 0.6f);
-    SpColor border = n->focused ? th->accent : sp_color_mix(th->border, th->border_strong, hov);
-    if (!enabled) {
-        fill.a *= 0.4f;
-        border.a *= 0.4f;
+    if (!embedded) {
+        SpColor fill = sp_color_mix(th->surface, th->surface_hover, hov * 0.6f);
+        SpColor border = n->focused ? th->accent : sp_color_mix(th->border, th->border_strong, hov);
+        if (!enabled) {
+            fill.a *= 0.4f;
+            border.a *= 0.4f;
+        }
+        sp__paint_styled_rect(n, p, n->rect, radius, true, fill, fill, true, border,
+                              n->focused ? 1.5f : th->border_width);
     }
-    sp__paint_styled_rect(n, p, n->rect, radius, true, fill, fill, true, border,
-                          n->focused ? 1.5f : th->border_width);
 
     SpFont *font = th->font_body;
     if (!font) return;
@@ -376,5 +379,5 @@ void sp__textinput_paint(SpNode *n, SpPainter *p, SpUi *ui) {
     }
     sp_painter_pop_clip(p);
 
-    sp__paint_focus_ring(n, p, radius);
+    if (!embedded) sp__paint_focus_ring(n, p, radius);
 }

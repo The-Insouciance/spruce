@@ -23,6 +23,11 @@ typedef enum SpTextAlign {
     SP_TEXT_RIGHT
 } SpTextAlign;
 
+typedef enum SpColorPickerShape {
+    SP_COLOR_PICKER_SQUARE = 0, /* saturation/value square + hue bar */
+    SP_COLOR_PICKER_CIRCLE      /* hue/saturation wheel + value bar */
+} SpColorPickerShape;
+
 /* ---- Containers ---------------------------------------------------------- */
 SP_API SpNode *sp_box_create(SpNode *parent);
 SP_API SpNode *sp_row_create(SpNode *parent);     /* direction = ROW */
@@ -80,6 +85,31 @@ SP_API SpNode *sp_progress_create(SpNode *parent, double value); /* value 0..1 *
 SP_API void sp_progress_set_value(SpNode *progress, double value);
 SP_API double sp_progress_get_value(const SpNode *progress);
 
+/* ---- Radio buttons ------------------------------------------------------- */
+/* Signals: "toggled" (bool). Radios inside an SpRadioGroup are mutually
+ * exclusive; otherwise radios sharing the same direct parent form a group. */
+SP_API SpNode *sp_radio_group_create(SpNode *parent);
+/* Signals on the group: "selection_changed" (SpNode* selected radio or NULL). */
+SP_API SpNode *sp_radio_create(SpNode *parent, const char *text);
+SP_API void sp_radio_set_text(SpNode *radio, const char *text);
+SP_API const char *sp_radio_get_text(const SpNode *radio);
+/* Selecting a radio deselects the other radios in its group and emits
+ * "toggled" on each radio whose state changes. Clicking a selected radio
+ * keeps it selected (standard radio behavior). */
+SP_API void sp_radio_set_selected(SpNode *radio, bool selected);
+SP_API void sp_radio_set_selected_no_signal(SpNode *radio, bool selected);
+SP_API bool sp_radio_is_selected(const SpNode *radio);
+SP_API SpNode *sp_radio_group_get_selected(const SpNode *group);
+SP_API void sp_radio_group_set_selected(SpNode *group, SpNode *radio);
+SP_API void sp_radio_group_clear_selection(SpNode *group);
+
+/* ---- Switch -------------------------------------------------------------- */
+/* Signals: "toggled" (bool). Animated pill-shaped on/off toggle. */
+SP_API SpNode *sp_switch_create(SpNode *parent);
+SP_API void sp_switch_set_checked(SpNode *sw, bool checked); /* emits if changed */
+SP_API void sp_switch_set_checked_no_signal(SpNode *sw, bool checked);
+SP_API bool sp_switch_is_checked(const SpNode *sw);
+
 /* ---- Text input ---------------------------------------------------------- */
 /* Signals: "text_changed" (const char*), "text_submitted" (const char*),
  * plus base focus signals. */
@@ -90,6 +120,35 @@ SP_API void sp_text_input_set_text_no_signal(SpNode *input, const char *text);
 SP_API const char *sp_text_input_get_text(const SpNode *input);
 SP_API void sp_text_input_set_placeholder(SpNode *input, const char *placeholder);
 SP_API void sp_text_input_set_max_length(SpNode *input, uint32_t max_length); /* 0 = unlimited */
+
+/* ---- Search bar ---------------------------------------------------------- */
+/* Rounded search field with a magnifier icon and a clear button. Signals:
+ * "text_changed" (const char*), "search_submitted" (const char*), "cleared". */
+SP_API SpNode *sp_search_bar_create(SpNode *parent, const char *placeholder);
+SP_API void sp_search_bar_set_text(SpNode *search, const char *text);
+SP_API void sp_search_bar_set_text_no_signal(SpNode *search, const char *text);
+SP_API const char *sp_search_bar_get_text(const SpNode *search);
+SP_API void sp_search_bar_set_placeholder(SpNode *search, const char *placeholder);
+SP_API void sp_search_bar_set_max_length(SpNode *search, uint32_t max_length);
+SP_API void sp_search_bar_set_clearable(SpNode *search, bool clearable);
+SP_API bool sp_search_bar_get_clearable(const SpNode *search);
+SP_API SpNode *sp_search_bar_get_input(SpNode *search);
+
+/* ---- Color picker -------------------------------------------------------- */
+/* Changes color on click/drag and with arrow keys when focused.
+ * Signals: "color_changed" (SpColor), "drag_started", "drag_ended". */
+SP_API SpNode *sp_color_picker_create(SpNode *parent, SpColorPickerShape shape,
+                                      SpColor initial);
+SP_API void sp_color_picker_set_shape(SpNode *picker, SpColorPickerShape shape);
+SP_API SpColorPickerShape sp_color_picker_get_shape(const SpNode *picker);
+/* Setting a color emits "color_changed" if the packed RGBA color changes. */
+SP_API void sp_color_picker_set_color(SpNode *picker, SpColor color);
+SP_API void sp_color_picker_set_color_no_signal(SpNode *picker, SpColor color);
+SP_API SpColor sp_color_picker_get_color(const SpNode *picker);
+
+/* ---- Spinner ------------------------------------------------------------- */
+/* Non-interactive loading indicator; animates continuously while visible. */
+SP_API SpNode *sp_spinner_create(SpNode *parent);
 
 /* ---- Scroll container ---------------------------------------------------- */
 /* Clips its children and scrolls them with the mouse wheel, trackpad or a

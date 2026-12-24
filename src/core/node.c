@@ -60,7 +60,9 @@ bool sp__node_effective_enabled(const SpNode *node) {
 }
 
 float sp__node_inset_left(const SpNode *node) {
-    return node->type == SP_NODE_CHECKBOX ? (SP_CHECKBOX_BOX + SP_CHECKBOX_GAP) : 0.0f;
+    if (node->type == SP_NODE_CHECKBOX) return SP_CHECKBOX_BOX + SP_CHECKBOX_GAP;
+    if (node->type == SP_NODE_RADIO) return SP_RADIO_SIZE + SP_RADIO_GAP;
+    return 0.0f;
 }
 
 SpRect sp__node_content_rect(const SpNode *node) {
@@ -270,7 +272,11 @@ static void ensure_default_mouse_filter(SpNode *node) {
     case SP_NODE_BOX:
     case SP_NODE_LABEL:
     case SP_NODE_PROGRESS:
+    case SP_NODE_RADIO_GROUP:
         node->mouse_filter = SP_MOUSE_PASS;
+        break;
+    case SP_NODE_SPINNER:
+        node->mouse_filter = SP_MOUSE_IGNORE;
         break;
     default:
         node->mouse_filter = SP_MOUSE_STOP;

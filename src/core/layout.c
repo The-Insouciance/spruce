@@ -21,7 +21,9 @@ static float clamp_size(float v, float min_v, float max_v) {
 
 static bool is_container(const SpNode *n) {
     return n->type == SP_NODE_BOX || n->type == SP_NODE_BUTTON ||
-           n->type == SP_NODE_CHECKBOX || n->type == SP_NODE_SCROLL;
+           n->type == SP_NODE_CHECKBOX || n->type == SP_NODE_RADIO ||
+           n->type == SP_NODE_RADIO_GROUP || n->type == SP_NODE_SEARCH_BAR ||
+           n->type == SP_NODE_SCROLL;
 }
 
 /* ---- measure --------------------------------------------------------------- */
@@ -112,6 +114,18 @@ static void measure_node(SpUi *ui, SpNode *n, float avail_w, float avail_h) {
             content_w = 180.0f;
             content_h = 8.0f;
             break;
+        case SP_NODE_COLOR_PICKER:
+            content_w = 180.0f;
+            content_h = 180.0f;
+            break;
+        case SP_NODE_SWITCH:
+            content_w = 44.0f;
+            content_h = 24.0f;
+            break;
+        case SP_NODE_SPINNER:
+            content_w = 24.0f;
+            content_h = 24.0f;
+            break;
         default:
             break;
         }
@@ -122,6 +136,8 @@ static void measure_node(SpUi *ui, SpNode *n, float avail_w, float avail_h) {
     switch (n->type) {
     case SP_NODE_BUTTON:
     case SP_NODE_CHECKBOX:
+    case SP_NODE_RADIO:
+    case SP_NODE_SEARCH_BAR:
     case SP_NODE_SLIDER:
     case SP_NODE_TEXT_INPUT:
         if (pref_h < th->control_height) pref_h = th->control_height;

@@ -225,6 +225,7 @@ static void cancel_capture(SpUi *ui) {
     c->active = false;
     if (c->type == SP_NODE_SLIDER) c->data.slider.dragging = false;
     else if (c->type == SP_NODE_TEXT_INPUT) c->data.input.dragging = false;
+    else if (c->type == SP_NODE_COLOR_PICKER) c->data.colorpicker.dragging = false;
     else if (c->type == SP_NODE_SCROLL) { c->data.scroll.dragging_y = false; c->data.scroll.dragging_x = false; }
 }
 
@@ -292,8 +293,12 @@ static void handle_pointer_down(SpUi *ui, SpMouseButton button, float x, float y
         switch (target->type) {
         case SP_NODE_BUTTON: sp__button_on_press(target, ui); break;
         case SP_NODE_CHECKBOX: sp__checkbox_on_press(target, ui); break;
+        case SP_NODE_RADIO: sp__radio_on_press(target, ui); break;
         case SP_NODE_SLIDER: sp__slider_on_press(target, ui, x); break;
         case SP_NODE_TEXT_INPUT: sp__textinput_on_press(target, ui, x); break;
+        case SP_NODE_SEARCH_BAR: sp__searchbar_on_press(target, ui, x); break;
+        case SP_NODE_COLOR_PICKER: sp__colorpicker_on_press(target, ui, x, y); break;
+        case SP_NODE_SWITCH: sp__switch_on_press(target, ui); break;
         case SP_NODE_SCROLL: sp__scroll_on_press(target, ui, x, y); break;
         default: break;
         }
@@ -314,8 +319,12 @@ static void handle_pointer_up(SpUi *ui, SpMouseButton button, float x, float y) 
         switch (cap->type) {
         case SP_NODE_BUTTON: activated = sp__button_on_release(cap, ui, inside, button); break;
         case SP_NODE_CHECKBOX: activated = sp__checkbox_on_release(cap, ui, inside, button); break;
+        case SP_NODE_RADIO: activated = sp__radio_on_release(cap, ui, inside, button); break;
         case SP_NODE_SLIDER: activated = sp__slider_on_release(cap, ui, inside, button); break;
         case SP_NODE_TEXT_INPUT: activated = sp__textinput_on_release(cap, ui, inside, button); break;
+        case SP_NODE_SEARCH_BAR: activated = sp__searchbar_on_release(cap, ui, inside, button); break;
+        case SP_NODE_COLOR_PICKER: activated = sp__colorpicker_on_release(cap, ui, inside, button); break;
+        case SP_NODE_SWITCH: activated = sp__switch_on_release(cap, ui, inside, button); break;
         case SP_NODE_SCROLL: activated = sp__scroll_on_release(cap, ui, inside, button); break;
         default: break;
         }
@@ -344,8 +353,11 @@ static void handle_key_down(SpUi *ui, const SpEvent *ev) {
         switch (focus->type) {
         case SP_NODE_BUTTON: handled = sp__button_on_key(focus, ui, code, mods); break;
         case SP_NODE_CHECKBOX: handled = sp__checkbox_on_key(focus, ui, code, mods); break;
+        case SP_NODE_RADIO: handled = sp__radio_on_key(focus, ui, code, mods); break;
         case SP_NODE_SLIDER: handled = sp__slider_on_key(focus, ui, code, mods); break;
         case SP_NODE_TEXT_INPUT: handled = sp__textinput_on_key(focus, ui, code, mods); break;
+        case SP_NODE_COLOR_PICKER: handled = sp__colorpicker_on_key(focus, ui, code, mods); break;
+        case SP_NODE_SWITCH: handled = sp__switch_on_key(focus, ui, code, mods); break;
         default: break;
         }
         if (sp__node_alive(focus)) {
@@ -393,6 +405,7 @@ static void process_event(SpUi *ui, const SpEvent *ev) {
             switch (c->type) {
             case SP_NODE_SLIDER: sp__slider_on_drag(c, ui, ev->pointer.x); break;
             case SP_NODE_TEXT_INPUT: sp__textinput_on_drag(c, ui, ev->pointer.x, ui->mods); break;
+            case SP_NODE_COLOR_PICKER: sp__colorpicker_on_drag(c, ui, ev->pointer.x, ev->pointer.y); break;
             case SP_NODE_SCROLL: sp__scroll_on_drag(c, ui, ev->pointer.y); break;
             default: break;
             }
@@ -460,8 +473,11 @@ static void update_animations(SpUi *ui, SpNode *n, float dt) {
     switch (n->type) {
     case SP_NODE_BUTTON:
     case SP_NODE_CHECKBOX:
+    case SP_NODE_RADIO:
     case SP_NODE_SLIDER:
     case SP_NODE_TEXT_INPUT:
+    case SP_NODE_SEARCH_BAR:
+    case SP_NODE_SWITCH:
     case SP_NODE_SCROLL: {
         bool enabled = sp__node_effective_enabled(n);
         float hover_target = (ui->hovered == n && enabled) ? 1.0f : 0.0f;
@@ -469,8 +485,16 @@ static void update_animations(SpUi *ui, SpNode *n, float dt) {
         animate_toward(&n->hover_t, hover_target, dt, 0.06f, &ui->animating);
         animate_toward(&n->press_t, press_target, dt, 0.045f, &ui->animating);
         if (n->type == SP_NODE_TEXT_INPUT) sp__textinput_update(n, ui, ui->raw_dt);
+        if (n->type == SP_NODE_SWITCH) {
+            animate_toward(&n->data.switch_.toggle_t,
+                           n->data.switch_.checked ? 1.0f : 0.0f,
+                           dt, 0.06f, &ui->animating);
+        }
         break;
     }
+    case SP_NODE_SPINNER:
+        if (sp__node_effective_enabled(n)) ui->animating = true;
+        break;
     default:
         break;
     }

@@ -102,6 +102,50 @@ void sp__shape_quad(SpPainter *p, SpRect r, float pad, float radius, float softn
     cmd->index_count += 6;
 }
 
+/* Arbitrary flat/Gouraud triangle using the shape pipeline. The shader's SDF
+ * is kept strictly inside its solid region with a fixed local/half pair, so
+ * only the interpolated vertex color contributes. Used by the circular color
+ * wheel, whose wedge fan needs smooth hue/saturation coverage instead of a
+ * grid of axis-aligned cells. */
+void sp__shape_triangle(SpPainter *p, SpVec2 a, SpColor ca, SpVec2 b, SpColor cb,
+                        SpVec2 c, SpColor cc) {
+    if (ca.a <= 0.0f && cb.a <= 0.0f && cc.a <= 0.0f) return;
+    SpDrawList *l = p->list;
+    if (!grow_array((void **)&l->shape_vertices, &l->shape_vertex_capacity,
+                    l->shape_vertex_count + 3, sizeof(SpShapeVertex)) ||
+        !grow_array((void **)&l->shape_indices, &l->shape_index_capacity,
+                    l->shape_index_count + 3, sizeof(uint32_t)))
+        return;
+    SpDrawCmd *cmd = sp__draw_cmd(l, SP_PIPELINE_SHAPE, p->clip);
+    if (!cmd) return;
+
+    SpVec2 pos[3] = { a, b, c };
+    SpColor cols[3] = { ca, cb, cc };
+    uint32_t base = l->shape_vertex_count;
+    for (int i = 0; i < 3; i++) {
+        SpShapeVertex *v = &l->shape_vertices[base + (uint32_t)i];
+        v->x = pos[i].x;
+        v->y = pos[i].y;
+        v->lx = 0.0f;
+        v->ly = 0.0f;
+        v->hx = 1.0f;
+        v->hy = 1.0f;
+        v->color = sp_color_pack(cols[i]);
+        v->color2 = v->color;
+        v->border_color = 0;
+        v->radius = 0.0f;
+        v->softness = 0.0f;
+        v->border = 0.0f;
+    }
+    l->shape_vertex_count += 3;
+    uint32_t ib = l->shape_index_count;
+    l->shape_indices[ib] = base;
+    l->shape_indices[ib + 1] = base + 1;
+    l->shape_indices[ib + 2] = base + 2;
+    l->shape_index_count += 3;
+    cmd->index_count += 3;
+}
+
 void sp__draw_add_text_quad(SpDrawList *list, SpRect clip, const SpTextVertex verts[4]) {
     if (!grow_array((void **)&list->text_vertices, &list->text_vertex_capacity, list->text_vertex_count + 4, sizeof(SpTextVertex)))
         return;

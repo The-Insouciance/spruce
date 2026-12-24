@@ -35,6 +35,7 @@ typedef union SpSignalData {
     uint32_t u32;
     SpPointerInfo pointer;
     SpKeyInfo key;
+    SpColor color;
 } SpSignalData;
 
 typedef struct SpSignal {
@@ -89,13 +90,17 @@ SP_API uint32_t sp_signal_emit(SpNode *emitter, const char *name, SpSignalData d
 
 /* Widget signal names */
 #define SP_SIGNAL_PRESSED       "pressed"        /* Button */
-#define SP_SIGNAL_TOGGLED       "toggled"        /* Button (toggle mode), Checkbox: bool */
+#define SP_SIGNAL_TOGGLED       "toggled"        /* Button (toggle mode), Checkbox, Radio, Switch: bool */
 #define SP_SIGNAL_VALUE_CHANGED "value_changed"  /* Slider: double */
-#define SP_SIGNAL_DRAG_STARTED  "drag_started"   /* Slider */
-#define SP_SIGNAL_DRAG_ENDED    "drag_ended"     /* Slider */
-#define SP_SIGNAL_TEXT_CHANGED  "text_changed"   /* TextInput: const char* */
+#define SP_SIGNAL_DRAG_STARTED  "drag_started"   /* Slider, ColorPicker */
+#define SP_SIGNAL_DRAG_ENDED    "drag_ended"     /* Slider, ColorPicker */
+#define SP_SIGNAL_TEXT_CHANGED  "text_changed"   /* TextInput, SearchBar: const char* */
 #define SP_SIGNAL_TEXT_SUBMITTED "text_submitted" /* TextInput: const char* */
+#define SP_SIGNAL_SEARCH_SUBMITTED "search_submitted" /* SearchBar: const char* */
+#define SP_SIGNAL_CLEARED       "cleared"        /* SearchBar */
 #define SP_SIGNAL_SCROLLED      "scrolled"       /* Scroll: SpVec2 offset */
+#define SP_SIGNAL_SELECTION_CHANGED "selection_changed" /* RadioGroup: SpNode* selected (or NULL) */
+#define SP_SIGNAL_COLOR_CHANGED "color_changed"  /* ColorPicker: SpColor */
 
 /* Convenience initializer for emitting a signal without a payload. */
 #define SP_SIGNAL_DATA_NONE ((SpSignalData){ .i = 0 })

@@ -59,6 +59,25 @@ void sp__paint_widget_bg(SpNode *n, SpPainter *p, SpUi *ui) {
     case SP_NODE_CHECKBOX:
         sp__checkbox_paint_bg(n, p, ui);
         break;
+    case SP_NODE_RADIO:
+        sp__radio_paint_bg(n, p, ui);
+        break;
+    case SP_NODE_RADIO_GROUP:
+        sp__paint_styled_rect(n, p, n->rect, th->radius, false, th->surface, th->surface,
+                              false, th->border, 0.0f);
+        break;
+    case SP_NODE_SEARCH_BAR:
+        sp__searchbar_paint(n, p, ui);
+        break;
+    case SP_NODE_COLOR_PICKER:
+        sp__colorpicker_paint(n, p, ui);
+        break;
+    case SP_NODE_SWITCH:
+        sp__switch_paint(n, p, ui);
+        break;
+    case SP_NODE_SPINNER:
+        sp__spinner_paint(n, p, ui);
+        break;
     case SP_NODE_SLIDER:
         sp__slider_paint(n, p, ui);
         break;

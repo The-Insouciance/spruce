@@ -1031,6 +1031,208 @@ static void test_progress(void) {
     sp_ui_destroy(ui);
 }
 
+/* ---- radio, switch, search bars, color pickers, spinners ----------------- */
+
+typedef struct GroupCtx {
+    int changes;
+    SpNode *selected;
+} GroupCtx;
+
+static void on_selection_changed_sig(const SpSignal *s, void *ud) {
+    GroupCtx *c = (GroupCtx *)ud;
+    c->changes++;
+    c->selected = (SpNode *)s->data.ptr;
+}
+
+static void test_radio_buttons(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *root = sp_ui_root(ui);
+    SpNode *group = sp_radio_group_create(root);
+    SpNode *r1 = sp_radio_create(group, "One");
+    SpNode *r2 = sp_radio_create(group, "Two");
+    SpNode *r3 = sp_radio_create(group, "Three");
+    CHECK(group->type == SP_NODE_RADIO_GROUP);
+    CHECK(r1->type == SP_NODE_RADIO);
+    CHECK(sp_node_get_child_count(group) == 3);
+    CHECK(sp_node_get_parent(r1) == group);
+    CHECK(strcmp(sp_radio_get_text(r1), "One") == 0);
+    sp_radio_set_text(r1, "First");
+    CHECK(strcmp(sp_radio_get_text(r1), "First") == 0);
+    CHECK(r1->children[0]->type == SP_NODE_LABEL);
+    CHECK(sp_signal_has(group, SP_SIGNAL_SELECTION_CHANGED));
+    CHECK(sp_signal_has(r1, SP_SIGNAL_TOGGLED));
+
+    ClickCtx c1, c2, c3;
+    memset(&c1, 0, sizeof(c1));
+    memset(&c2, 0, sizeof(c2));
+    memset(&c3, 0, sizeof(c3));
+    GroupCtx gc;
+    memset(&gc, 0, sizeof(gc));
+    sp_signal_connect(r1, SP_SIGNAL_TOGGLED, on_toggled_sig, &c1, NULL);
+    sp_signal_connect(r2, SP_SIGNAL_TOGGLED, on_toggled_sig, &c2, NULL);
+    sp_signal_connect(r3, SP_SIGNAL_TOGGLED, on_toggled_sig, &c3, NULL);
+    sp_signal_connect(group, SP_SIGNAL_SELECTION_CHANGED, on_selection_changed_sig, &gc, NULL);
+
+    sp_ui_frame(ui, 400, 300, 0);
+    SpRect r1r = sp_node_get_rect(r1);
+    SpRect r2r = sp_node_get_rect(r2);
+    SpRect r3r = sp_node_get_rect(r3);
+    CHECK(r1r.h >= 36.0f - 0.01f);
+    SpRect lr = sp_node_get_rect(r1->children[0]);
+    CHECK_NEAR(lr.x, r1r.x + SP_RADIO_SIZE + SP_RADIO_GAP, 1e-3);
+    CHECK(r2r.y > r1r.y && r3r.y > r2r.y);
+
+    click_at(ui, r2r.x + r2r.w * 0.5f, r2r.y + r2r.h * 0.5f);
+    CHECK(sp_radio_is_selected(r2));
+    CHECK(!sp_radio_is_selected(r1) && !sp_radio_is_selected(r3));
+    CHECK(c2.toggled == 1 && c2.last_bool);
+    CHECK(c1.toggled == 0 && c3.toggled == 0);
+    CHECK(gc.changes == 1 && gc.selected == r2);
+
+    /* Clicking a selected radio keeps it selected without signals. */
+    click_at(ui, r2r.x + r2r.w * 0.5f, r2r.y + r2r.h * 0.5f);
+    CHECK(sp_radio_is_selected(r2));
+    CHECK(c2.toggled == 1 && gc.changes == 1);
+
+    click_at(ui, r1r.x + r1r.w * 0.5f, r1r.y + r1r.h * 0.5f);
+    CHECK(sp_radio_is_selected(r1) && !sp_radio_is_selected(r2));
+    CHECK(c2.toggled == 2 && !c2.last_bool);
+    CHECK(c1.toggled == 1 && c1.last_bool);
+    CHECK(gc.changes == 2 && gc.selected == r1);
+
+    /* Keyboard activation on a focused radio. */
+    sp_node_grab_focus(r3);
+    push_key(ui, SP_KEY_SPACE, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(sp_radio_is_selected(r3) && !sp_radio_is_selected(r1));
+    CHECK(c3.toggled == 1 && c3.last_bool);
+    CHECK(c1.toggled == 2 && !c1.last_bool);
+    CHECK(gc.changes == 3 && gc.selected == r3);
+
+    sp_radio_set_selected(r2, true);
+    CHECK(sp_radio_is_selected(r2) && !sp_radio_is_selected(r3));
+    CHECK(c2.toggled == 3 && c2.last_bool);
+    CHECK(c3.toggled == 2 && !c3.last_bool);
+    CHECK(gc.changes == 4 && gc.selected == r2);
+
+    sp_radio_set_selected_no_signal(r1, true);
+    CHECK(sp_radio_is_selected(r1) && !sp_radio_is_selected(r2));
+    CHECK(c1.toggled == 2 && c2.toggled == 3 && gc.changes == 4);
+
+    sp_radio_set_selected(r1, false);
+    CHECK(!sp_radio_is_selected(r1));
+    CHECK(c1.toggled == 3 && !c1.last_bool);
+    CHECK(gc.changes == 5 && gc.selected == NULL);
+
+    sp_radio_group_set_selected(group, r3);
+    CHECK(sp_radio_is_selected(r3) && sp_radio_group_get_selected(group) == r3);
+    CHECK(c3.toggled == 3 && c3.last_bool);
+    CHECK(gc.changes == 6 && gc.selected == r3);
+
+    sp_radio_group_clear_selection(group);
+    CHECK(!sp_radio_is_selected(r3));
+    CHECK(sp_radio_group_get_selected(group) == NULL);
+    CHECK(c3.toggled == 4 && !c3.last_bool);
+    CHECK(gc.changes == 7 && gc.selected == NULL);
+    sp_radio_group_clear_selection(group);
+    CHECK(gc.changes == 7);
+
+    /* Disabled radios are not hit-testable. */
+    sp_node_set_enabled(r1, false);
+    sp_ui_frame(ui, 400, 300, 0);
+    r1r = sp_node_get_rect(r1);
+    int c1_before = c1.toggled;
+    int gc_before = gc.changes;
+    click_at(ui, r1r.x + r1r.w * 0.5f, r1r.y + r1r.h * 0.5f);
+    CHECK(!sp_radio_is_selected(r1));
+    CHECK(c1.toggled == c1_before && gc.changes == gc_before);
+    sp_node_set_enabled(r1, true);
+
+    /* Radios sharing a plain parent form an implicit group. */
+    SpNode *box = sp_box_create(root);
+    SpNode *ra = sp_radio_create(box, "A");
+    SpNode *rb = sp_radio_create(box, "B");
+    sp_ui_frame(ui, 400, 300, 0);
+    sp_radio_set_selected(ra, true);
+    CHECK(sp_radio_is_selected(ra));
+    SpRect rbr = sp_node_get_rect(rb);
+    click_at(ui, rbr.x + rbr.w * 0.5f, rbr.y + rbr.h * 0.5f);
+    CHECK(sp_radio_is_selected(rb) && !sp_radio_is_selected(ra));
+
+    /* A radio outside an explicit group is not selected through it. */
+    sp_radio_group_set_selected(group, rb);
+    CHECK(sp_radio_is_selected(rb) && sp_radio_group_get_selected(group) == NULL);
+    CHECK(sp_radio_group_get_selected(NULL) == NULL);
+    CHECK(!sp_radio_is_selected(NULL));
+    sp_ui_destroy(ui);
+}
+
+static void test_switch(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *root = sp_ui_root(ui);
+    SpNode *sw = sp_switch_create(root);
+    sp_node_set_margin_all(sw, 10);
+    CHECK(sw->type == SP_NODE_SWITCH);
+    CHECK(!sp_switch_is_checked(sw));
+    CHECK(sp_signal_has(sw, SP_SIGNAL_TOGGLED));
+
+    ClickCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    sp_signal_connect(sw, SP_SIGNAL_TOGGLED, on_toggled_sig, &ctx, NULL);
+    sp_ui_frame(ui, 400, 300, 0);
+    SpRect r = sp_node_get_rect(sw);
+    CHECK_NEAR(r.w, 44.0f, 1e-3);
+    CHECK_NEAR(r.h, 24.0f, 1e-3);
+
+    click_at(ui, r.x + r.w * 0.5f, r.y + r.h * 0.5f);
+    CHECK(sp_switch_is_checked(sw));
+    CHECK(ctx.toggled == 1 && ctx.last_bool);
+    sp_ui_frame(ui, 400, 300, 0.05f);
+    CHECK(sw->data.switch_.toggle_t > 0.0f && sw->data.switch_.toggle_t < 1.0f);
+    CHECK(sp_ui_is_animating(ui));
+    int guard = 0;
+    while (sp_ui_is_animating(ui) && guard++ < 100) sp_ui_frame(ui, 400, 300, 0.05f);
+    CHECK(!sp_ui_is_animating(ui));
+    CHECK_NEAR(sw->data.switch_.toggle_t, 1.0f, 1e-4);
+
+    click_at(ui, r.x + r.w * 0.5f, r.y + r.h * 0.5f);
+    CHECK(!sp_switch_is_checked(sw));
+    CHECK(ctx.toggled == 2 && !ctx.last_bool);
+    guard = 0;
+    while (sp_ui_is_animating(ui) && guard++ < 100) sp_ui_frame(ui, 400, 300, 0.05f);
+    CHECK(!sp_ui_is_animating(ui));
+    CHECK_NEAR(sw->data.switch_.toggle_t, 0.0f, 1e-4);
+
+    sp_node_grab_focus(sw);
+    push_key(ui, SP_KEY_SPACE, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(sp_switch_is_checked(sw));
+    CHECK(ctx.toggled == 3 && ctx.last_bool);
+    push_key(ui, SP_KEY_ENTER, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_switch_is_checked(sw));
+    CHECK(ctx.toggled == 4 && !ctx.last_bool);
+
+    sp_switch_set_checked(sw, true);
+    CHECK(sp_switch_is_checked(sw));
+    CHECK(ctx.toggled == 5 && ctx.last_bool);
+    sp_switch_set_checked(sw, true);
+    CHECK(ctx.toggled == 5);
+    sp_switch_set_checked_no_signal(sw, false);
+    CHECK(!sp_switch_is_checked(sw));
+    CHECK(ctx.toggled == 5);
+
+    sp_node_set_enabled(sw, false);
+    click_at(ui, r.x + r.w * 0.5f, r.y + r.h * 0.5f);
+    CHECK(!sp_switch_is_checked(sw));
+    CHECK(ctx.toggled == 5);
+    sp_node_set_enabled(sw, true);
+
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(sp_ui_draw_list(ui)->shape_vertex_count > 0);
+    sp_ui_destroy(ui);
+}
+
 /* ---- text input ----------------------------------------------------------- */
 
 typedef struct TextCtx {
@@ -1177,6 +1379,418 @@ static void test_text_input_caret_timeout_and_scroll(void) {
     push_key(ui, SP_KEY_ESCAPE, 0);
     sp_ui_frame(ui, 400, 300, 0.0f);
     CHECK(sp_ui_next_timeout_ms(ui) == -1);
+    sp_ui_destroy(ui);
+}
+
+typedef struct SearchCtx {
+    int changed, submitted, cleared;
+    char last[128];
+    char last_submit[128];
+} SearchCtx;
+
+static void on_search_text_changed(const SpSignal *s, void *ud) {
+    SearchCtx *c = (SearchCtx *)ud;
+    c->changed++;
+    snprintf(c->last, sizeof(c->last), "%s", s->data.str ? s->data.str : "");
+}
+static void on_search_submitted(const SpSignal *s, void *ud) {
+    SearchCtx *c = (SearchCtx *)ud;
+    c->submitted++;
+    snprintf(c->last_submit, sizeof(c->last_submit), "%s", s->data.str ? s->data.str : "");
+}
+static void on_search_cleared(const SpSignal *s, void *ud) {
+    (void)s;
+    ((SearchCtx *)ud)->cleared++;
+}
+
+static void test_search_bar(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *root = sp_ui_root(ui);
+    SpNode *sb = sp_search_bar_create(root, "Find...");
+    sp_node_set_size(sb, sp_px(260), sp_px(36));
+    sp_node_set_margin_all(sb, 10);
+    CHECK(sb->type == SP_NODE_SEARCH_BAR);
+    CHECK(sp_signal_has(sb, SP_SIGNAL_TEXT_CHANGED));
+    CHECK(sp_signal_has(sb, SP_SIGNAL_SEARCH_SUBMITTED));
+    CHECK(sp_signal_has(sb, SP_SIGNAL_CLEARED));
+    CHECK(sp_search_bar_get_clearable(sb));
+
+    SearchCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    sp_signal_connect(sb, SP_SIGNAL_TEXT_CHANGED, on_search_text_changed, &ctx, NULL);
+    sp_signal_connect(sb, SP_SIGNAL_SEARCH_SUBMITTED, on_search_submitted, &ctx, NULL);
+    sp_signal_connect(sb, SP_SIGNAL_CLEARED, on_search_cleared, &ctx, NULL);
+
+    sp_ui_frame(ui, 400, 300, 0);
+    SpRect sr = sp_node_get_rect(sb);
+    CHECK_NEAR(sr.w, 260.0f, 1e-3);
+    CHECK_NEAR(sr.h, 36.0f, 1e-3);
+    SpNode *input = sp_search_bar_get_input(sb);
+    CHECK(input && input->type == SP_NODE_TEXT_INPUT);
+    CHECK(sp_node_get_parent(input) == sb);
+    SpRect ir = sp_node_get_rect(input);
+    CHECK(ir.x >= sr.x + 33.9f);
+    CHECK(ir.x + ir.w <= sr.x + sr.w - 29.9f);
+    CHECK(strcmp(input->data.input.placeholder, "Find...") == 0);
+
+    /* Clicking inside the embedded input focuses it and edits normally. */
+    click_at(ui, sr.x + 80, sr.y + sr.h * 0.5f);
+    CHECK(sp_node_has_focus(input));
+    CHECK(!sp_node_has_focus(sb));
+    push_text(ui, "hello");
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(strcmp(sp_search_bar_get_text(sb), "hello") == 0);
+    CHECK(strcmp(sp_text_input_get_text(input), "hello") == 0);
+    CHECK(ctx.changed == 1 && strcmp(ctx.last, "hello") == 0);
+
+    push_key(ui, SP_KEY_ENTER, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(ctx.submitted == 1 && strcmp(ctx.last_submit, "hello") == 0);
+    CHECK(ctx.changed == 1);
+
+    /* Clicking the clear button area clears the text and reports signals. */
+    float clear_x = sr.x + sr.w - 15.0f;
+    float cy = sr.y + sr.h * 0.5f;
+    CHECK(sp__hit_test(ui, clear_x, cy) == sb);
+    click_at(ui, clear_x, cy);
+    CHECK(strcmp(sp_search_bar_get_text(sb), "") == 0);
+    CHECK(ctx.changed == 2 && ctx.last[0] == '\0');
+    CHECK(ctx.cleared == 1);
+    CHECK(sp_node_has_focus(input));
+
+    sp_search_bar_set_text(sb, "abc");
+    CHECK(ctx.changed == 3 && strcmp(ctx.last, "abc") == 0);
+    CHECK(strcmp(sp_search_bar_get_text(sb), "abc") == 0);
+    sp_search_bar_set_text(sb, "abc");
+    CHECK(ctx.changed == 3);
+    sp_search_bar_set_text_no_signal(sb, "xyz");
+    CHECK(ctx.changed == 3);
+    CHECK(strcmp(sp_search_bar_get_text(sb), "xyz") == 0);
+
+    sp_search_bar_set_placeholder(sb, "New prompt");
+    CHECK(strcmp(input->data.input.placeholder, "New prompt") == 0);
+    sp_search_bar_set_max_length(sb, 3);
+    sp_node_grab_focus(input);
+    push_key(ui, SP_KEY_A, SP_MOD_CTRL);
+    push_text(ui, "abcdef");
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(strcmp(sp_search_bar_get_text(sb), "abc") == 0);
+    CHECK(ctx.changed == 4 && strcmp(ctx.last, "abc") == 0);
+
+    /* Disabling clearable leaves the text intact and hides the clear hit. */
+    sp_search_bar_set_clearable(sb, false);
+    CHECK(!sp_search_bar_get_clearable(sb));
+    sp_ui_frame(ui, 400, 300, 0);
+    int changes_before = ctx.changed;
+    int cleared_before = ctx.cleared;
+    click_at(ui, clear_x, cy);
+    CHECK(strcmp(sp_search_bar_get_text(sb), "abc") == 0);
+    CHECK(ctx.changed == changes_before && ctx.cleared == cleared_before);
+
+    sp_search_bar_set_clearable(sb, true);
+    CHECK(sp_search_bar_get_clearable(sb));
+    sp_ui_frame(ui, 400, 300, 0);
+    click_at(ui, clear_x, cy);
+    CHECK(strcmp(sp_search_bar_get_text(sb), "") == 0);
+    CHECK(ctx.changed == changes_before + 1);
+    CHECK(ctx.cleared == cleared_before + 1);
+    CHECK(ctx.last[0] == '\0');
+
+    /* Clearing an already-empty search bar is a no-op. */
+    int changed_empty = ctx.changed;
+    int cleared_empty = ctx.cleared;
+    click_at(ui, clear_x, cy);
+    CHECK(ctx.changed == changed_empty && ctx.cleared == cleared_empty);
+
+    /* Direct edits to the internal input still forward to the search bar. */
+    sp_search_bar_set_text_no_signal(sb, "lens");
+    CHECK(ctx.changed == changed_empty);
+    sp_text_input_set_text(input, "lens2");
+    CHECK(ctx.changed == changed_empty + 1 && strcmp(ctx.last, "lens2") == 0);
+    sp_node_grab_focus(input);
+    push_key(ui, SP_KEY_ENTER, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(ctx.submitted == 2 && strcmp(ctx.last_submit, "lens2") == 0);
+
+    /* Clicking the icon area focuses the embedded input. */
+    push_key(ui, SP_KEY_ESCAPE, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_node_has_focus(input));
+    CHECK(sp__hit_test(ui, sr.x + 10, cy) == sb);
+    click_at(ui, sr.x + 10, cy);
+    CHECK(sp_node_has_focus(input));
+    CHECK(sp_ui_draw_list(ui)->shape_vertex_count > 0);
+
+    CHECK(strcmp(sp_search_bar_get_text(NULL), "") == 0);
+    CHECK(sp_search_bar_get_input(NULL) == NULL);
+    CHECK(!sp_search_bar_get_clearable(NULL));
+    sp_ui_destroy(ui);
+}
+
+typedef struct ColorCtx {
+    int changes, drag_start, drag_end;
+    SpColor last;
+} ColorCtx;
+
+static void on_color_changed_sig(const SpSignal *s, void *ud) {
+    ColorCtx *c = (ColorCtx *)ud;
+    c->changes++;
+    c->last = s->data.color;
+}
+static void on_cp_drag_start_sig(const SpSignal *s, void *ud) {
+    (void)s;
+    ((ColorCtx *)ud)->drag_start++;
+}
+static void on_cp_drag_end_sig(const SpSignal *s, void *ud) {
+    (void)s;
+    ((ColorCtx *)ud)->drag_end++;
+}
+
+static void test_color_picker(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *root = sp_ui_root(ui);
+    SpNode *p = sp_color_picker_create(root, SP_COLOR_PICKER_SQUARE, sp_color_rgb(255, 0, 0));
+    sp_node_set_size(p, sp_px(180), sp_px(180));
+    sp_node_set_margin_all(p, 10);
+    CHECK(p->type == SP_NODE_COLOR_PICKER);
+    CHECK(sp_color_picker_get_shape(p) == SP_COLOR_PICKER_SQUARE);
+    CHECK(sp_signal_has(p, SP_SIGNAL_COLOR_CHANGED));
+    CHECK(sp_signal_has(p, SP_SIGNAL_DRAG_STARTED));
+    CHECK(sp_signal_has(p, SP_SIGNAL_DRAG_ENDED));
+    SpColor init = sp_color_picker_get_color(p);
+    CHECK_NEAR(init.r, 1.0f, 1e-6);
+    CHECK_NEAR(init.g, 0.0f, 1e-6);
+    CHECK_NEAR(init.b, 0.0f, 1e-6);
+    CHECK_NEAR(init.a, 1.0f, 1e-6);
+
+    ColorCtx cp;
+    memset(&cp, 0, sizeof(cp));
+    sp_signal_connect(p, SP_SIGNAL_COLOR_CHANGED, on_color_changed_sig, &cp, NULL);
+    sp_signal_connect(p, SP_SIGNAL_DRAG_STARTED, on_cp_drag_start_sig, &cp, NULL);
+    sp_signal_connect(p, SP_SIGNAL_DRAG_ENDED, on_cp_drag_end_sig, &cp, NULL);
+
+    sp_ui_frame(ui, 500, 600, 0);
+    SpRect pr = sp_node_get_rect(p);
+    CHECK_NEAR(pr.x, 10.0f, 1e-3);
+    CHECK_NEAR(pr.y, 10.0f, 1e-3);
+    float size = pr.w < pr.h - 22.0f ? pr.w : pr.h - 22.0f;
+    float area_x = pr.x + (pr.w - size) * 0.5f;
+    float area_y = pr.y + sp__max(0.0f, (pr.h - 22.0f - size) * 0.5f);
+    float bar_x = area_x;
+    float bar_y = area_y + size + 10.0f;
+    CHECK_NEAR(size, 158.0f, 1e-3);
+
+    /* Click in the saturation/value square: x = sat, y = 1 - val. */
+    click_at(ui, area_x + size * 0.25f, area_y + size * 0.25f);
+    CHECK(cp.changes == 1 && cp.drag_start == 1 && cp.drag_end == 1);
+    SpColor c = sp_color_picker_get_color(p);
+    CHECK_NEAR(c.r, 0.75f, 1e-3);
+    CHECK_NEAR(c.g, 0.5625f, 1e-3);
+    CHECK_NEAR(c.b, 0.5625f, 1e-3);
+    CHECK_NEAR(cp.last.r, 0.75f, 1e-3);
+
+    /* Clicking the hue bar at one third sets hue = 120 (green). */
+    click_at(ui, bar_x + size / 3.0f, bar_y + 6.0f);
+    CHECK(cp.changes == 2 && cp.drag_start == 2 && cp.drag_end == 2);
+    c = sp_color_picker_get_color(p);
+    CHECK_NEAR(c.r, 0.5625f, 1e-3);
+    CHECK_NEAR(c.g, 0.75f, 1e-3);
+    CHECK_NEAR(c.b, 0.5625f, 1e-3);
+
+    /* Dragging within the area updates saturation/value continuously. */
+    push_move(ui, area_x + size * 0.25f, area_y + size * 0.25f);
+    push_button(ui, SP_EVENT_POINTER_DOWN, SP_MOUSE_LEFT,
+                area_x + size * 0.25f, area_y + size * 0.25f);
+    sp_ui_frame(ui, 500, 600, 0);
+    CHECK(sp_node_is_active(p));
+    CHECK(cp.drag_start == 3);
+    CHECK(cp.changes == 2); /* same coordinates/hue => no color change */
+    push_move(ui, area_x + size * 0.75f, area_y + size * 0.5f);
+    sp_ui_frame(ui, 500, 600, 0);
+    CHECK(sp_node_is_active(p));
+    CHECK(cp.changes == 3);
+    c = sp_color_picker_get_color(p);
+    CHECK_NEAR(c.r, 0.125f, 1e-3);
+    CHECK_NEAR(c.g, 0.5f, 1e-3);
+    CHECK_NEAR(c.b, 0.125f, 1e-3);
+    push_button(ui, SP_EVENT_POINTER_UP, SP_MOUSE_LEFT,
+                area_x + size * 0.75f, area_y + size * 0.5f);
+    sp_ui_frame(ui, 500, 600, 0);
+    CHECK(!sp_node_is_active(p));
+    CHECK(cp.drag_end == 3);
+
+    /* Keyboard nudges hue and value. */
+    sp_node_grab_focus(p);
+    float hue_before = p->data.colorpicker.hue;
+    push_key(ui, SP_KEY_LEFT, 0);
+    sp_ui_frame(ui, 500, 600, 0);
+    CHECK_NEAR(p->data.colorpicker.hue, hue_before - 2.0f, 1e-3);
+    CHECK(cp.changes == 4);
+    push_key(ui, SP_KEY_RIGHT, 0);
+    sp_ui_frame(ui, 500, 600, 0);
+    CHECK_NEAR(p->data.colorpicker.hue, hue_before, 1e-3);
+    CHECK(cp.changes == 5);
+    push_key(ui, SP_KEY_UP, 0);
+    sp_ui_frame(ui, 500, 600, 0);
+    CHECK_NEAR(p->data.colorpicker.val, 0.52f, 1e-3);
+    CHECK(cp.changes == 6);
+    push_key(ui, SP_KEY_UP, SP_MOD_SHIFT);
+    sp_ui_frame(ui, 500, 600, 0);
+    CHECK_NEAR(p->data.colorpicker.val, 0.62f, 1e-3);
+    CHECK(cp.changes == 7);
+
+    /* Programmatic setters, no-signal variants and clamping. */
+    sp_color_picker_set_color(p, sp_color_rgb(0, 255, 0));
+    CHECK(cp.changes == 8 && cp.last.g > 0.999f);
+    CHECK_NEAR(sp_color_picker_get_color(p).g, 1.0f, 1e-5);
+    sp_color_picker_set_color(p, sp_color_rgb(0, 255, 0));
+    CHECK(cp.changes == 8);
+    sp_color_picker_set_color_no_signal(p, sp_color_rgb(0, 0, 255));
+    CHECK(cp.changes == 8);
+    c = sp_color_picker_get_color(p);
+    CHECK_NEAR(c.b, 1.0f, 1e-5);
+    CHECK_NEAR(c.r, 0.0f, 1e-5);
+    SpColor oob = { 2.0f, -1.0f, 0.5f, 3.0f };
+    sp_color_picker_set_color_no_signal(p, oob);
+    c = sp_color_picker_get_color(p);
+    CHECK_NEAR(c.r, 1.0f, 1e-6);
+    CHECK_NEAR(c.g, 0.0f, 1e-6);
+    CHECK_NEAR(c.b, 0.5f, 1e-6);
+    CHECK_NEAR(c.a, 1.0f, 1e-6);
+
+    /* Shape selection. */
+    sp_color_picker_set_shape(p, SP_COLOR_PICKER_CIRCLE);
+    CHECK(sp_color_picker_get_shape(p) == SP_COLOR_PICKER_CIRCLE);
+    sp_color_picker_set_shape(p, (SpColorPickerShape)99);
+    CHECK(sp_color_picker_get_shape(p) == SP_COLOR_PICKER_SQUARE);
+    CHECK(sp_color_picker_get_shape(NULL) == SP_COLOR_PICKER_SQUARE);
+    CHECK_NEAR(sp_color_picker_get_color(NULL).a, 1.0f, 1e-6);
+
+    /* Circular wheel: angle selects hue, distance selects saturation;
+     * a click preserved alpha. */
+    SpColor init_c = { 1.0f, 0.0f, 0.0f, 0.5f };
+    SpNode *circ = sp_color_picker_create(root, SP_COLOR_PICKER_CIRCLE, init_c);
+    sp_node_set_size(circ, sp_px(160), sp_px(160));
+    sp_node_set_margin_all(circ, 10);
+    CHECK(sp_color_picker_get_shape(circ) == SP_COLOR_PICKER_CIRCLE);
+    ColorCtx cc;
+    memset(&cc, 0, sizeof(cc));
+    sp_signal_connect(circ, SP_SIGNAL_COLOR_CHANGED, on_color_changed_sig, &cc, NULL);
+    sp_signal_connect(circ, SP_SIGNAL_DRAG_STARTED, on_cp_drag_start_sig, &cc, NULL);
+    sp_signal_connect(circ, SP_SIGNAL_DRAG_ENDED, on_cp_drag_end_sig, &cc, NULL);
+    sp_ui_frame(ui, 500, 600, 0);
+
+    SpRect cr = sp_node_get_rect(circ);
+    float csize = sp__min(cr.w, cr.h - 22.0f);
+    float carea_x = cr.x + (cr.w - csize) * 0.5f;
+    float carea_y = cr.y + sp__max(0.0f, (cr.h - 22.0f - csize) * 0.5f);
+    float radius = csize * 0.5f;
+    float cx = carea_x + radius;
+    float cy = carea_y + radius;
+    float cbar_x = carea_x;
+    float cbar_y = carea_y + csize + 10.0f;
+
+    click_at(ui, cx + radius * 0.5f, cy);
+    CHECK(cc.changes == 1 && cc.drag_start == 1 && cc.drag_end == 1);
+    c = sp_color_picker_get_color(circ);
+    CHECK_NEAR(c.r, 1.0f, 1e-3);
+    CHECK_NEAR(c.g, 0.5f, 1e-3);
+    CHECK_NEAR(c.b, 0.5f, 1e-3);
+    CHECK_NEAR(c.a, 0.5f, 1e-6);
+
+    click_at(ui, cx, cy - radius * 0.25f);
+    CHECK(cc.changes == 2);
+    c = sp_color_picker_get_color(circ);
+    CHECK_NEAR(c.r, 0.875f, 1e-3);
+    CHECK_NEAR(c.g, 0.75f, 1e-3);
+    CHECK_NEAR(c.b, 1.0f, 1e-3);
+    CHECK_NEAR(c.a, 0.5f, 1e-6);
+
+    click_at(ui, cbar_x + csize * 0.25f, cbar_y + 6.0f);
+    CHECK(cc.changes == 3);
+    c = sp_color_picker_get_color(circ);
+    CHECK_NEAR(c.r, 0.21875f, 1e-3);
+    CHECK_NEAR(c.g, 0.1875f, 1e-3);
+    CHECK_NEAR(c.b, 0.25f, 1e-3);
+    CHECK_NEAR(c.a, 0.5f, 1e-6);
+
+    /* The wheel is a smooth triangle fan whose colors are scaled by the
+     * current brightness value (0.25 here); its vertices stay inside the
+     * circular border instead of spilling past it. */
+    const SpDrawList *dl = sp_ui_draw_list(ui);
+    int wheel_verts = 0;
+    uint32_t center_color = 0;
+    bool wheel_inside = true;
+    for (uint32_t i = 0; i < dl->shape_vertex_count; i++) {
+        const SpShapeVertex *v = &dl->shape_vertices[i];
+        if (v->lx == 0.0f && v->ly == 0.0f && v->hx == 1.0f && v->hy == 1.0f &&
+            v->radius == 0.0f && v->softness == 0.0f && v->border == 0.0f) {
+            if (wheel_verts == 0) center_color = v->color;
+            float wx = v->x - cx, wy = v->y - cy;
+            if (sqrtf(wx * wx + wy * wy) > radius - 0.5f) wheel_inside = false;
+            wheel_verts++;
+        }
+    }
+    CHECK(wheel_verts == 128 * 3);
+    CHECK(wheel_inside);
+    CHECK((center_color & 0xFFu) == 64u);
+    CHECK(((center_color >> 8) & 0xFFu) == 64u);
+    CHECK(((center_color >> 16) & 0xFFu) == 64u);
+    CHECK(((center_color >> 24) & 0xFFu) == 255u);
+
+    sp_node_set_enabled(circ, false);
+    int cc_before = cc.changes;
+    click_at(ui, carea_x + csize * 0.5f, carea_y + csize * 0.5f);
+    CHECK(cc.changes == cc_before);
+    sp_node_set_enabled(circ, true);
+    sp_color_picker_set_shape(circ, SP_COLOR_PICKER_SQUARE);
+    CHECK(sp_color_picker_get_shape(circ) == SP_COLOR_PICKER_SQUARE);
+    sp_ui_frame(ui, 500, 600, 0);
+    CHECK(sp_ui_draw_list(ui)->shape_vertex_count > 0);
+    sp_ui_destroy(ui);
+}
+
+static void test_spinner(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *root = sp_ui_root(ui);
+    SpNode *sp = sp_spinner_create(root);
+    sp_node_set_margin_all(sp, 10);
+    CHECK(sp->type == SP_NODE_SPINNER);
+    CHECK(sp_node_get_mouse_filter(sp) == SP_MOUSE_IGNORE);
+
+    sp_ui_frame(ui, 400, 300, 0);
+    SpRect r = sp_node_get_rect(sp);
+    CHECK_NEAR(r.w, 24.0f, 1e-3);
+    CHECK_NEAR(r.h, 24.0f, 1e-3);
+    CHECK(sp__hit_test(ui, r.x + r.w * 0.5f, r.y + r.h * 0.5f) == NULL);
+    CHECK(sp_ui_is_animating(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == 0);
+    CHECK(sp_ui_draw_list(ui)->shape_vertex_count >= 32);
+
+    float t0 = sp_ui_time(ui);
+    sp_ui_frame(ui, 400, 300, 0.1f);
+    CHECK_NEAR(sp_ui_time(ui) - t0, 0.1f, 1e-6);
+    CHECK(sp_ui_is_animating(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == 0);
+
+    /* Disabled spinner still paints but stops driving animation. */
+    sp_node_set_enabled(sp, false);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_ui_is_animating(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == -1);
+    CHECK(sp_ui_draw_list(ui)->shape_vertex_count >= 32);
+
+    sp_node_set_enabled(sp, true);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(sp_ui_is_animating(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == 0);
+
+    /* Hidden spinner does not paint or animate. */
+    sp_node_set_visible(sp, false);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_ui_is_animating(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == -1);
+    CHECK(sp_ui_draw_list(ui)->shape_vertex_count == 0);
     sp_ui_destroy(ui);
 }
 
@@ -1765,10 +2379,15 @@ int main(void) {
     RUN(test_button_keyboard_and_focus_tab);
     RUN(test_button_variants_toggle_and_setters);
     RUN(test_checkbox);
+    RUN(test_radio_buttons);
+    RUN(test_switch);
     RUN(test_slider);
     RUN(test_progress);
     RUN(test_text_input_editing);
     RUN(test_text_input_caret_timeout_and_scroll);
+    RUN(test_search_bar);
+    RUN(test_color_picker);
+    RUN(test_spinner);
     RUN(test_scroll);
     RUN(test_clipping_and_hit_test);
     RUN(test_visibility_disabled_and_clicks);

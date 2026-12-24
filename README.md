@@ -22,8 +22,9 @@ The core never includes Vulkan, Metal or OS headers.
   grow, min/max, padding/margin/gap, alignment/justification, clipping and
   scrolling containers.
 - **Built-in widgets**: box/row/column/panel, label, button (default, primary,
-  ghost, toggle), checkbox, slider, single-line text input, progress bar and
-  scroll container.
+  ghost, toggle), checkbox, radio buttons and radio group, switch, slider,
+  progress bar, single-line text input, search bar, color picker (square or
+  circular), spinner and scroll container.
 - **Text**: TrueType via vendored `stb_truetype`, UTF-8, word wrapping, font
   rasterization into a shared R8 glyph atlas. Default UI fonts (Inter and
   JetBrains Mono subsets) are embedded at build time.
@@ -46,7 +47,8 @@ assets/fonts/       Embedded font subsets + OFL license texts
 tools/              embed_fonts.py, embed_shaders.py, compare_frames.py,
                     vulkan-1.def, mingw-w64-toolchain.cmake
 tests/              Headless test suite (CTest) + render-parity tooling
-examples/           demo.c (windowed demo), golden_dump.c (parity golden)
+examples/           demo.c and widgets_demo.c (windowed demos), golden_dump.c
+                    (parity golden)
 ```
 
 ## Building
@@ -74,8 +76,12 @@ renders a fixed scene offscreen and dumps BGRA8 pixels; on macOS `spruce_parity`
 renders the same scene with Metal and compares against the golden dump and/or
 MoltenVK (see MACOS.md).
 
-A core test executable (`spruce_tests`, ~400 checks over API/layout/widgets/
+A core test executable (`spruce_tests`, ~650 checks over API/layout/widgets/
 draw) is built by default and wired into CTest.
+
+When a renderer and platform backend are available, two windowed demos are
+built: `spruce_demo` (general overview) and `spruce_widgets_demo` (radio
+groups, switches, search bars, square/circular color pickers and spinner).
 
 Requires CMake ≥ 3.16, a C11 compiler, Python 3 (only to embed fonts/shaders at
 build time) and libm. Linux needs the Wayland/xkbcommon dev packages; macOS
@@ -85,7 +91,7 @@ Vulkan headers and a `vulkan-1` import library (see below).
 
 ### Windows
 
-The demo runs three ways:
+The general demo (`spruce_demo`) runs three ways:
 
 - **Prebuilt x64 exe** (`prebuilt/windows/spruce_demo.exe`): built with
   MinGW-w64, statically linked mingw runtime, GUI subsystem (no console
@@ -223,14 +229,28 @@ sp_node_clear_shadow(node);
 | `sp_label_create(parent, text)` | — |
 | `sp_button_create(parent, text)` | `pressed`, `toggled` (bool, toggle mode) |
 | `sp_checkbox_create(parent, text)` | `toggled` (bool) |
+| `sp_radio_group_create(parent)`, `sp_radio_create(parent, text)` | `toggled` (bool); group: `selection_changed` (`SpNode *` selected or `NULL`) |
+| `sp_switch_create(parent)` | `toggled` (bool) |
 | `sp_slider_create(parent, min, max, value)` | `value_changed` (double), `drag_started`, `drag_ended` |
 | `sp_text_input_create(parent, placeholder)` | `text_changed` (const char *), `text_submitted` (const char *) |
+| `sp_search_bar_create(parent, placeholder)` | `text_changed` (const char *), `search_submitted` (const char *), `cleared` |
+| `sp_color_picker_create(parent, shape, color)` | `color_changed` (`SpColor`), `drag_started`, `drag_ended` |
 | `sp_progress_create(parent, value)` | — |
+| `sp_spinner_create(parent)` | — (animates continuously while visible/enabled) |
 | `sp_scroll_create(parent)` | `scrolled` (`SpVec2` target offset) |
 
 Setters that change state (`sp_button_set_active`, `sp_checkbox_set_checked`,
-`sp_slider_set_value`, `sp_text_input_set_text`) emit the corresponding signal
-when the value changes; `*_no_signal` variants do not.
+`sp_radio_set_selected`, `sp_switch_set_checked`, `sp_slider_set_value`,
+`sp_text_input_set_text`, `sp_search_bar_set_text`,
+`sp_color_picker_set_color`) emit the corresponding signal when the value
+changes; `*_no_signal` variants do not.
+
+Radios inside a `SpRadioGroup` (or sharing the same direct parent) are mutually
+exclusive. A search bar wraps a text input, adds a magnifier icon and a clear
+button, and forwards editing signals. Color pickers are created with either
+`SP_COLOR_PICKER_SQUARE` (saturation/value square + hue bar) or
+`SP_COLOR_PICKER_CIRCLE` (hue/saturation wheel + value bar); clicks, drags and
+arrow keys update the selected color.
 
 ### Signals
 

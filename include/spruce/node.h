@@ -22,7 +22,13 @@ typedef enum SpNodeType {
     SP_NODE_SLIDER,      /* value slider */
     SP_NODE_TEXT_INPUT,  /* single-line editable text field */
     SP_NODE_PROGRESS,    /* non-interactive progress bar (value 0..1) */
-    SP_NODE_SCROLL       /* clipping scroll container */
+    SP_NODE_SCROLL,      /* clipping scroll container */
+    SP_NODE_RADIO_GROUP, /* container for mutually exclusive radio buttons */
+    SP_NODE_RADIO,       /* radio button with an internal label */
+    SP_NODE_SEARCH_BAR,  /* search field with icon and clear button */
+    SP_NODE_COLOR_PICKER,/* square or circular color picker */
+    SP_NODE_SWITCH,      /* animated on/off toggle switch */
+    SP_NODE_SPINNER      /* animated loading spinner */
 } SpNodeType;
 
 typedef enum SpDirection {

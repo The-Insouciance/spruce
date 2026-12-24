@@ -20,6 +20,8 @@
 #define SP_CARET_VISIBLE 0.6
 #define SP_CHECKBOX_BOX 18.0f
 #define SP_CHECKBOX_GAP 8.0f
+#define SP_RADIO_SIZE 18.0f
+#define SP_RADIO_GAP 8.0f
 
 #define SP_ERROR(...) do { fprintf(stderr, "[spruce] "); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); } while (0)
 
@@ -174,6 +176,26 @@ struct SpNode {
             bool dragging;
         } input;
         struct {
+            SpNode *label;
+            bool selected;
+        } radio;
+        struct {
+            SpNode *input;
+            bool clearable;
+            bool clear_pressed;
+        } search;
+        struct {
+            SpColorPickerShape shape;
+            float hue, sat, val, alpha;
+            SpColor color;
+            int drag_region;
+            bool dragging;
+        } colorpicker;
+        struct {
+            bool checked;
+            float toggle_t;
+        } switch_;
+        struct {
             float offset_x, offset_y;
             float target_x, target_y;
             float content_w, content_h;
@@ -271,6 +293,10 @@ void sp__painter_begin(SpPainter *p, SpUi *ui, SpDrawList *list, SpRect screen);
 void sp__shape_quad(SpPainter *p, SpRect shape_rect, float pad, float radius,
                     float softness, SpColor top, SpColor bottom,
                     SpColor border_color, float border_width);
+/* Gouraud-filled triangle (used for the color wheel fan). The shape SDF is
+ * disabled internally; vertex colors are interpolated across the triangle. */
+void sp__shape_triangle(SpPainter *p, SpVec2 a, SpColor ca, SpVec2 b, SpColor cb,
+                        SpVec2 c, SpColor cc);
 
 /* signal.c */
 uint32_t sp__signal_emit(SpNode *node, const char *name, SpSignalData data);
@@ -343,6 +369,11 @@ void sp__button_paint_fg(SpNode *n, SpPainter *p, SpUi *ui);
 bool sp__button_label_color(const SpNode *button, const SpUi *ui, SpColor *out);
 void sp__checkbox_paint_bg(SpNode *n, SpPainter *p, SpUi *ui);
 void sp__checkbox_paint_fg(SpNode *n, SpPainter *p, SpUi *ui);
+void sp__radio_paint_bg(SpNode *n, SpPainter *p, SpUi *ui);
+void sp__searchbar_paint(SpNode *n, SpPainter *p, SpUi *ui);
+void sp__colorpicker_paint(SpNode *n, SpPainter *p, SpUi *ui);
+void sp__switch_paint(SpNode *n, SpPainter *p, SpUi *ui);
+void sp__spinner_paint(SpNode *n, SpPainter *p, SpUi *ui);
 void sp__slider_paint(SpNode *n, SpPainter *p, SpUi *ui);
 void sp__textinput_paint(SpNode *n, SpPainter *p, SpUi *ui);
 void sp__progress_paint(SpNode *n, SpPainter *p, SpUi *ui);
@@ -357,6 +388,22 @@ bool sp__button_on_key(SpNode *n, SpUi *ui, SpKey key, uint32_t mods);
 void sp__checkbox_on_press(SpNode *n, SpUi *ui);
 bool sp__checkbox_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton button);
 bool sp__checkbox_on_key(SpNode *n, SpUi *ui, SpKey key, uint32_t mods);
+
+void sp__radio_on_press(SpNode *n, SpUi *ui);
+bool sp__radio_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton button);
+bool sp__radio_on_key(SpNode *n, SpUi *ui, SpKey key, uint32_t mods);
+
+void sp__searchbar_on_press(SpNode *n, SpUi *ui, float px);
+bool sp__searchbar_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton button);
+
+void sp__colorpicker_on_press(SpNode *n, SpUi *ui, float px, float py);
+void sp__colorpicker_on_drag(SpNode *n, SpUi *ui, float px, float py);
+bool sp__colorpicker_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton button);
+bool sp__colorpicker_on_key(SpNode *n, SpUi *ui, SpKey key, uint32_t mods);
+
+void sp__switch_on_press(SpNode *n, SpUi *ui);
+bool sp__switch_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton button);
+bool sp__switch_on_key(SpNode *n, SpUi *ui, SpKey key, uint32_t mods);
 
 void sp__slider_on_press(SpNode *n, SpUi *ui, float px);
 bool sp__slider_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton button);

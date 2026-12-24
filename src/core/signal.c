@@ -15,6 +15,15 @@ static const char *const base_signals[] = {
 
 static const char *const button_signals[] = { SP_SIGNAL_PRESSED, SP_SIGNAL_TOGGLED };
 static const char *const checkbox_signals[] = { SP_SIGNAL_TOGGLED };
+static const char *const radio_signals[] = { SP_SIGNAL_TOGGLED };
+static const char *const radio_group_signals[] = { SP_SIGNAL_SELECTION_CHANGED };
+static const char *const switch_signals[] = { SP_SIGNAL_TOGGLED };
+static const char *const searchbar_signals[] = {
+    SP_SIGNAL_TEXT_CHANGED, SP_SIGNAL_SEARCH_SUBMITTED, SP_SIGNAL_CLEARED
+};
+static const char *const colorpicker_signals[] = {
+    SP_SIGNAL_COLOR_CHANGED, SP_SIGNAL_DRAG_STARTED, SP_SIGNAL_DRAG_ENDED
+};
 static const char *const slider_signals[] = {
     SP_SIGNAL_VALUE_CHANGED, SP_SIGNAL_DRAG_STARTED, SP_SIGNAL_DRAG_ENDED
 };
@@ -31,6 +40,11 @@ static void widget_signals(SpNodeType type, const char *const **out, size_t *n) 
     switch (type) {
     case SP_NODE_BUTTON: *out = button_signals; *n = sizeof(button_signals) / sizeof(button_signals[0]); break;
     case SP_NODE_CHECKBOX: *out = checkbox_signals; *n = sizeof(checkbox_signals) / sizeof(checkbox_signals[0]); break;
+    case SP_NODE_RADIO: *out = radio_signals; *n = sizeof(radio_signals) / sizeof(radio_signals[0]); break;
+    case SP_NODE_RADIO_GROUP: *out = radio_group_signals; *n = sizeof(radio_group_signals) / sizeof(radio_group_signals[0]); break;
+    case SP_NODE_SWITCH: *out = switch_signals; *n = sizeof(switch_signals) / sizeof(switch_signals[0]); break;
+    case SP_NODE_SEARCH_BAR: *out = searchbar_signals; *n = sizeof(searchbar_signals) / sizeof(searchbar_signals[0]); break;
+    case SP_NODE_COLOR_PICKER: *out = colorpicker_signals; *n = sizeof(colorpicker_signals) / sizeof(colorpicker_signals[0]); break;
     case SP_NODE_SLIDER: *out = slider_signals; *n = sizeof(slider_signals) / sizeof(slider_signals[0]); break;
     case SP_NODE_TEXT_INPUT: *out = textinput_signals; *n = sizeof(textinput_signals) / sizeof(textinput_signals[0]); break;
     case SP_NODE_SCROLL: *out = scroll_signals; *n = sizeof(scroll_signals) / sizeof(scroll_signals[0]); break;

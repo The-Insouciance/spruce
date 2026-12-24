@@ -65,6 +65,11 @@ set(SPRUCE_CORE_SOURCES
     src/core/widget_textinput.c
     src/core/widget_progress.c
     src/core/widget_scroll.c
+    src/core/widget_radio.c
+    src/core/widget_switch.c
+    src/core/widget_spinner.c
+    src/core/widget_search.c
+    src/core/widget_colorpicker.c
     ${SPRUCE_EMBED_C}
 )
 
@@ -301,22 +306,35 @@ if(APPLE
         target_link_libraries(spruce_demo PRIVATE spruce_vk)
     endif()
     target_compile_options(spruce_demo PRIVATE -Wall -Wextra)
+    add_executable(spruce_widgets_demo examples/widgets_demo.c)
+    target_link_libraries(spruce_widgets_demo PRIVATE spruce spruce_metal spruce_macos)
+    if(TARGET spruce_vk)
+        target_link_libraries(spruce_widgets_demo PRIVATE spruce_vk)
+    endif()
+    target_compile_options(spruce_widgets_demo PRIVATE -Wall -Wextra)
 elseif(WIN32 AND SPRUCE_BUILD_DEMO AND TARGET spruce_vk AND TARGET spruce_win32)
     add_executable(spruce_demo examples/demo.c)
     target_link_libraries(spruce_demo PRIVATE spruce spruce_vk spruce_win32)
+    add_executable(spruce_widgets_demo examples/widgets_demo.c)
+    target_link_libraries(spruce_widgets_demo PRIVATE spruce spruce_vk spruce_win32)
     if(NOT SPRUCE_DEMO_CONSOLE)
         # GUI subsystem: no console window. The demo attaches to a parent
         # terminal when launched from one so stderr diagnostics still show.
         set_target_properties(spruce_demo PROPERTIES WIN32_EXECUTABLE TRUE)
+        set_target_properties(spruce_widgets_demo PROPERTIES WIN32_EXECUTABLE TRUE)
     endif()
     if(NOT MSVC)
         target_compile_options(spruce_demo PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(spruce_widgets_demo PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 elseif(SPRUCE_BUILD_DEMO AND TARGET spruce_vk AND TARGET spruce_wayland)
     add_executable(spruce_demo examples/demo.c)
     target_link_libraries(spruce_demo PRIVATE spruce spruce_vk spruce_wayland)
+    add_executable(spruce_widgets_demo examples/widgets_demo.c)
+    target_link_libraries(spruce_widgets_demo PRIVATE spruce spruce_vk spruce_wayland)
     if(NOT MSVC)
         target_compile_options(spruce_demo PRIVATE -Wall -Wextra -Wpedantic)
+        target_compile_options(spruce_widgets_demo PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 endif()
 

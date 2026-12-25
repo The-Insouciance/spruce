@@ -1,19 +1,22 @@
 /* Spruce - single-line text input widget */
 #include "internal.h"
 
-static void input_reserve(SpNode *n, size_t need) {
-    if (need <= n->data.input.cap) return;
+static bool input_reserve(SpNode *n, size_t need) {
+    if (need <= n->data.input.cap) return true;
     size_t nc = n->data.input.cap ? n->data.input.cap : 16;
-    while (nc < need) nc *= 2;
+    while (nc < need && nc <= SIZE_MAX / 2) nc *= 2;
+    if (nc < need) nc = need;
     char *nb = (char *)realloc(n->data.input.text, nc);
-    if (!nb) return;
+    if (!nb) return false;
+    if (n->data.input.cap == 0) nb[0] = '\0';
     n->data.input.text = nb;
     n->data.input.cap = nc;
+    return true;
 }
 
-static size_t count_cp(const char *s) {
+static size_t count_cp(const char *s, size_t len) {
     size_t n = 0;
-    for (size_t i = 0; s && s[i]; i++)
+    for (size_t i = 0; i < len; i++)
         if ((((unsigned char)s[i]) & 0xC0) != 0x80) n++;
     return n;
 }
@@ -30,22 +33,22 @@ static void input_changed(SpNode *n) {
     sp__signal_emit(n, SP_SIGNAL_TEXT_CHANGED, d);
 }
 
-static void input_set_raw(SpNode *n, const char *text) {
+static bool input_set_raw(SpNode *n, const char *text) {
     if (!text) text = "";
     size_t len = strlen(text);
-    input_reserve(n, len + 1);
-    if (!n->data.input.text) return;
-    memcpy(n->data.input.text, text, len + 1);
+    if (!input_reserve(n, len + 1)) return false;
+    memmove(n->data.input.text, text, len + 1);
     n->data.input.len = len;
     n->data.input.caret = len;
     n->data.input.anchor = len;
     n->data.input.scroll_x = 0.0f;
+    return true;
 }
 
 static void input_delete_selection_raw(SpNode *n) {
     size_t lo = n->data.input.caret < n->data.input.anchor ? n->data.input.caret : n->data.input.anchor;
     size_t hi = n->data.input.caret < n->data.input.anchor ? n->data.input.anchor : n->data.input.caret;
-    if (lo == hi) return;
+    if (lo == hi || !n->data.input.text) return;
     memmove(n->data.input.text + lo, n->data.input.text + hi, n->data.input.len - hi + 1);
     n->data.input.len -= hi - lo;
     n->data.input.caret = lo;
@@ -79,7 +82,7 @@ SpNode *sp_text_input_create(SpNode *parent, const char *placeholder) {
     n->cursor = SP_CURSOR_TEXT;
     n->focusable = true;
     n->data.input.text = sp__strdup("");
-    n->data.input.cap = 1;
+    n->data.input.cap = n->data.input.text ? 1 : 0;
     n->data.input.len = 0;
     n->data.input.placeholder = sp__strdup(placeholder ? placeholder : "");
     sp__finalize_type_defaults(n);
@@ -88,7 +91,7 @@ SpNode *sp_text_input_create(SpNode *parent, const char *placeholder) {
 
 void sp_text_input_set_text_no_signal(SpNode *input, const char *text) {
     if (!input || input->type != SP_NODE_TEXT_INPUT) return;
-    input_set_raw(input, text);
+    if (!input_set_raw(input, text)) return;
     input->data.input.caret_clock = 0.0;
     sp__node_mark_dirty(input->ui);
 }
@@ -97,7 +100,7 @@ void sp_text_input_set_text(SpNode *input, const char *text) {
     if (!input || input->type != SP_NODE_TEXT_INPUT) return;
     if (!text) text = "";
     if (strcmp(input->data.input.text ? input->data.input.text : "", text) == 0) return;
-    input_set_raw(input, text);
+    if (!input_set_raw(input, text)) return;
     input->data.input.caret_clock = 0.0;
     sp__node_mark_dirty(input->ui);
     input_changed(input);
@@ -171,15 +174,16 @@ void sp__textinput_on_text(SpNode *n, SpUi *ui, const char *utf8) {
     clean[clen] = '\0';
     if (clen == 0) return;
 
-    bool had_sel = n->data.input.caret != n->data.input.anchor;
-    input_delete_selection_raw(n);
-
-    size_t add_cps = count_cp(clean);
-    size_t cur_cps = count_cp(n->data.input.text);
-    size_t allowed = add_cps;
+    size_t lo = n->data.input.caret < n->data.input.anchor ? n->data.input.caret : n->data.input.anchor;
+    size_t hi = n->data.input.caret < n->data.input.anchor ? n->data.input.anchor : n->data.input.caret;
+    size_t len = n->data.input.len;
+    size_t allowed = count_cp(clean, clen);
     if (n->data.input.max_length > 0) {
+        const char *t = n->data.input.text;
+        size_t cur_cps = t ? count_cp(t, lo) + count_cp(t + hi, len - hi) : 0;
         if (cur_cps >= n->data.input.max_length) allowed = 0;
-        else if (cur_cps + add_cps > n->data.input.max_length) allowed = n->data.input.max_length - cur_cps;
+        else if (allowed > n->data.input.max_length - cur_cps)
+            allowed = n->data.input.max_length - cur_cps;
     }
     size_t add_bytes = 0;
     size_t used = 0;
@@ -187,8 +191,11 @@ void sp__textinput_on_text(SpNode *n, SpUi *ui, const char *utf8) {
         add_bytes = sp__utf8_next(clean, clen, add_bytes);
         used++;
     }
+    /* Reserve before editing so an allocation failure preserves the text
+     * and selection, including when replacing the selection with new text. */
+    if (add_bytes > 0 && !input_reserve(n, len - (hi - lo) + add_bytes + 1)) return;
+    input_delete_selection_raw(n);
     if (add_bytes > 0) {
-        input_reserve(n, n->data.input.len + add_bytes + 1);
         char *t = n->data.input.text;
         memmove(t + n->data.input.caret + add_bytes, t + n->data.input.caret,
                 n->data.input.len - n->data.input.caret + 1);
@@ -198,7 +205,7 @@ void sp__textinput_on_text(SpNode *n, SpUi *ui, const char *utf8) {
         n->data.input.anchor = n->data.input.caret;
         n->data.input.caret_clock = 0.0;
     }
-    if (add_bytes > 0 || had_sel) input_changed(n);
+    if (add_bytes > 0 || lo != hi) input_changed(n);
 }
 
 bool sp__textinput_on_key(SpNode *n, SpUi *ui, SpKey key, uint32_t mods) {

@@ -1338,6 +1338,11 @@ static void test_text_input_editing(void) {
 
     sp_text_input_set_placeholder(ti, "new placeholder");
     CHECK(ti->data.input.placeholder && strcmp(ti->data.input.placeholder, "new placeholder") == 0);
+
+    /* The public setter can receive a substring of its current buffer. */
+    sp_text_input_set_text(ti, sp_text_input_get_text(ti) + 1);
+    CHECK(strcmp(sp_text_input_get_text(ti), "bc") == 0);
+    CHECK(ctx.changed == changed_before + 1);
     sp_ui_destroy(ui);
 }
 
@@ -2173,6 +2178,47 @@ static void test_deferred_destroy_during_frame(void) {
     sp_ui_destroy(ui);
 }
 
+static void test_programmatic_focus_callback_destroys_target(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *root = sp_ui_root(ui);
+    SpNode *old = sp_button_create(root, "Old focus");
+    SpNode *next = sp_button_create(root, "Next focus");
+    DestroyInSignalCtx ctx = {.target = next};
+    sp_signal_connect(next, SP_SIGNAL_DESTROYED, on_destroy_emitter, &ctx, NULL);
+    sp_signal_connect(old, SP_SIGNAL_FOCUS_EXITED, on_destroy_emitter_handler, &ctx, NULL);
+    sp_node_grab_focus(old);
+    sp_node_grab_focus(next);
+    CHECK(sp_node_get_focus(ui) == NULL);
+    CHECK(ctx.destroyed == 1);
+    CHECK(sp_node_get_child_count(root) == 1);
+    sp_ui_destroy(ui);
+}
+
+static void test_programmatic_radio_callback_destroys_target(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *root = sp_ui_root(ui);
+    SpNode *group = sp_radio_group_create(root);
+    SpNode *old = sp_radio_create(group, "Old selection");
+    SpNode *next = sp_radio_create(group, "Next selection");
+    DestroyInSignalCtx ctx = {.target = next};
+    sp_signal_connect(next, SP_SIGNAL_DESTROYED, on_destroy_emitter, &ctx, NULL);
+    sp_radio_set_selected(old, true);
+    SpConnection conn = {0};
+    CHECK(sp_signal_connect(old, SP_SIGNAL_TOGGLED, on_destroy_emitter_handler, &ctx, &conn));
+    sp_radio_set_selected(next, true);
+    CHECK(sp_radio_group_get_selected(group) == NULL);
+    CHECK(ctx.destroyed == 1);
+    CHECK(sp_node_get_child_count(group) == 1);
+
+    sp_signal_disconnect(conn);
+    sp_radio_set_selected(old, true);
+    ctx.target = group;
+    sp_signal_connect(old, SP_SIGNAL_TOGGLED, on_destroy_emitter_handler, &ctx, NULL);
+    sp_radio_group_clear_selection(group);
+    CHECK(sp_node_get_child_count(root) == 0);
+    sp_ui_destroy(ui);
+}
+
 static void test_deferred_destroy_ancestor(void) {
     SpUi *ui = sp_ui_create(NULL);
     SpNode *root = sp_ui_root(ui);
@@ -2282,6 +2328,26 @@ static void test_event_queued_in_handler_waits(void) {
     CHECK(sp_node_is_hovered(btn)); /* queued move waits for the next frame */
     sp_ui_frame(ui, 400, 300, 0);
     CHECK(sp_node_get_hovered(ui) == NULL);
+    sp_ui_destroy(ui);
+}
+
+static void test_idle_ui_wakes_for_queued_event(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *btn = sp_button_create(sp_ui_root(ui), "Queue event");
+    QueueMoveCtx q = { ui, 5.0f, 5.0f };
+    sp_signal_connect(btn, SP_SIGNAL_PRESSED, on_pressed_queue_move, &q, NULL);
+    sp_node_grab_focus(btn);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(sp_ui_next_timeout_ms(ui) == -1);
+
+    push_key(ui, SP_KEY_ENTER, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_ui_is_animating(ui));
+    CHECK(sp_node_get_hovered(ui) == NULL);
+    CHECK(sp_ui_next_timeout_ms(ui) == 0);
+
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(sp_node_get_hovered(ui) == btn);
     sp_ui_destroy(ui);
 }
 
@@ -2396,9 +2462,12 @@ int main(void) {
     RUN(test_clip_and_pop_balance);
     RUN(test_deferred_destroy_during_frame);
     RUN(test_deferred_destroy_ancestor);
+    RUN(test_programmatic_focus_callback_destroys_target);
+    RUN(test_programmatic_radio_callback_destroys_target);
     RUN(test_theme_and_fonts_swap);
     RUN(test_utf8_text_input);
     RUN(test_event_queued_in_handler_waits);
+    RUN(test_idle_ui_wakes_for_queued_event);
     RUN(test_get_frame);
     RUN(test_pixel_scale_text);
     printf("%d checks, %d failures\n", g_checks, g_failures);

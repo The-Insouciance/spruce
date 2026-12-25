@@ -230,7 +230,14 @@ static uint32_t mods_from_flags(NSEventModifierFlags f) {
     if (f & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) return;
     NSString *chars = ev.characters;
     if (chars.length == 0) return;
+    /* AppKit encodes arrows and other function keys as private-use
+     * characters. They are key events, not text to insert into a widget. */
+    if (chars.length == 1) {
+        unichar ch = [chars characterAtIndex:0];
+        if (ch >= NSUpArrowFunctionKey && ch <= NSModeSwitchFunctionKey) return;
+    }
     const char *utf8 = chars.UTF8String;
+    if (!utf8) return;
     size_t len = strlen(utf8);
     if (len == 0 || len >= sizeof(e.text.utf8)) return;
     memset(&e, 0, sizeof(e));
@@ -409,14 +416,12 @@ void sp_window_destroy(SpWindow *w) {
         nsw = nil;
     }
     if (w->view) {
-        SpSpruceView *view = (__bridge_transfer SpSpruceView *)w->view;
+        (void)(__bridge_transfer SpSpruceView *)w->view;
         w->view = NULL;
-        view = nil;
     }
     if (w->delegate) {
-        SpSpruceWindowDelegate *dlg = (__bridge_transfer SpSpruceWindowDelegate *)w->delegate;
+        (void)(__bridge_transfer SpSpruceWindowDelegate *)w->delegate;
         w->delegate = NULL;
-        dlg = nil;
     }
     free(w);
 }
@@ -504,26 +509,28 @@ void sp_window_set_fullscreen(SpWindow *win, bool fullscreen) {
 }
 
 void sp_window_pump(SpWindow *w, SpUi *ui, int timeout_ms) {
-    if (!w) return;
-    w->pump_ui = ui;
-    /* Block up to timeout_ms like the Wayland poll loop: distantFuture for
-     * -1, distantPast for 0, a deadline for >0. */
-    NSDate *until;
-    if (timeout_ms < 0) {
-        until = [NSDate distantFuture];
-    } else if (timeout_ms == 0) {
-        until = [NSDate distantPast];
-    } else {
-        until = [NSDate dateWithTimeIntervalSinceNow:(double)timeout_ms / 1000.0];
+    if (!w || w->should_close) return;
+    @autoreleasepool {
+        w->pump_ui = ui;
+        NSDate *poll = [NSDate distantPast];
+        NSDate *until = poll;
+        if (timeout_ms < 0) {
+            until = [NSDate distantFuture];
+        } else if (timeout_ms > 0) {
+            until = [NSDate dateWithTimeIntervalSinceNow:(double)timeout_ms / 1000.0];
+        }
+        while (!w->should_close) {
+            NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny
+                                             untilDate:until
+                                                inMode:NSDefaultRunLoopMode
+                                               dequeue:YES];
+            if (!ev) break;
+            [NSApp sendEvent:ev];
+            [NSApp updateWindows];
+            /* Only wait for the first event. Drain ready events, then let
+             * sp_ui_frame consume them; never wait for another input here. */
+            until = poll;
+        }
+        w->pump_ui = NULL;
     }
-    for (;;) {
-        NSEvent *ev = [NSApp nextEventMatchingMask:NSEventMaskAny
-                                         untilDate:until
-                                            inMode:NSDefaultRunLoopMode
-                                           dequeue:YES];
-        if (!ev) break;
-        [NSApp sendEvent:ev];
-        [NSApp updateWindows];
-    }
-    w->pump_ui = NULL;
 }

@@ -255,6 +255,7 @@ struct SpUi {
     /* deferred destroys */
     SpNode **zombies;
     uint32_t zombie_count, zombie_cap;
+    bool defer_destruction;
 
     /* signal hub registry (uid -> hub) */
     SpHubEntry *hubs;
@@ -352,6 +353,8 @@ void sp__fonts_destroy(SpUi *ui);
 
 /* node.c */
 void sp__process_zombies(SpUi *ui);
+bool sp__begin_deferred_destroy(SpUi *ui);
+void sp__end_deferred_destroy(SpUi *ui);
 void sp__finalize_type_defaults(SpNode *node);
 
 /* paint.c helpers */

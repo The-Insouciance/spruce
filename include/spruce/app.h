@@ -64,13 +64,19 @@ SP_API void sp_app_destroy(SpApp *app);
  * once per frame before layout/painting; `ud` is passed through. */
 SP_API void sp_app_run(SpApp *app, SpAppFrameFn frame, void *ud);
 
-/* Single frame step: pump events, update pixel scale and delta time, invoke
- * `frame`, lay out / paint the UI and present it. Returns false once the
- * window should close, after which sp_app_destroy() may be called.
+/* Single frame step: update pixel scale and delta time, invoke `frame`,
+ * process queued input, lay out / paint the UI, present it, then pump
+ * platform events for the next frame. Returns false once the window should
+ * close, after which sp_app_destroy() may be called.
  * sp_app_run() is equivalent to `while (sp_app_frame(app, frame, ud)) {}`
  * with an initial pump; use it when per-frame logic needs to live in the
  * loop itself. */
 SP_API bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud);
+
+/* Keep scheduling frames while application-owned animation is active,
+ * even if the UI itself is idle. Call on the app thread, before running
+ * or from a frame/event callback. Defaults to false. */
+SP_API void sp_app_set_animating(SpApp *app, bool animating);
 
 /* Owned objects; the full low-level API remains usable on them. */
 SP_API SpWindow *sp_app_window(SpApp *app);

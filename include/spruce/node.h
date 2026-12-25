@@ -70,8 +70,8 @@ typedef void (*SpPaintFn)(SpNode *node, SpPainter *painter, void *userdata);
 /* ---- Tree ---------------------------------------------------------------- */
 /* Create a generic container node as a child of `parent`. */
 SP_API SpNode *sp_node_create(SpNode *parent);
-/* Destroy a node and its subtree. Safe to call from inside signal handlers:
- * destruction is deferred until the end of the current frame. */
+/* Destroy a node and its subtree. In a frame or a programmatic focus or
+ * radio selection change, destruction is deferred until that operation ends. */
 SP_API void sp_node_destroy(SpNode *node);
 
 SP_API SpNode *sp_node_get_parent(const SpNode *node);

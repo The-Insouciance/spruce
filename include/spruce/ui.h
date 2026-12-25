@@ -59,7 +59,7 @@ SP_API const SpAtlas *sp_ui_atlas(const SpUi *ui);
 SP_API SpFrame sp_ui_get_frame(const SpUi *ui, float pixel_scale);
 
 /* Milliseconds until the UI next needs a frame even without input:
- *   0  -> continuous animation in progress (render as soon as possible)
+ *   0  -> queued input or continuous animation (render as soon as possible)
  *  >0  -> e.g. caret blink timer
  *  -1  -> idle, no redraw needed until an event arrives */
 SP_API int sp_ui_next_timeout_ms(const SpUi *ui);

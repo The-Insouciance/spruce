@@ -82,8 +82,8 @@ static void on_progress_slider(const SpSignal *sig, void *ud) {
 }
 
 static void on_auto_progress(const SpSignal *sig, void *ud) {
-    (void)ud;
     g_auto_progress = sig->data.b;
+    sp_app_set_animating(ud, g_auto_progress);
     if (!g_auto_progress && g_progress && g_progress_slider)
         sp_progress_set_value(g_progress, sp_slider_get_value(g_progress_slider));
 }
@@ -113,7 +113,7 @@ static SpNode *section_label(SpNode *parent, const char *text) {
     return l;
 }
 
-static void build_ui(SpUi *ui) {
+static void build_ui(SpUi *ui, SpApp *app) {
     SpTheme *th = sp_ui_theme(ui);
     SpNode *root = sp_ui_root(ui);
     sp_node_set_padding(root, 24, 20, 24, 20);
@@ -205,7 +205,7 @@ static void build_ui(SpUi *ui) {
 
     SpNode *auto_check = sp_checkbox_create(left, "Animate progress");
     sp_checkbox_set_checked_no_signal(auto_check, true);
-    sp_signal_connect(auto_check, SP_SIGNAL_TOGGLED, on_auto_progress, NULL, NULL);
+    sp_signal_connect(auto_check, SP_SIGNAL_TOGGLED, on_auto_progress, app, NULL);
 
     section_label(left, "TEXT INPUT");
 
@@ -273,8 +273,9 @@ int main(void) {
     g_window = sp_app_window(app);
     g_ui = sp_app_ui(app);
     sp_ui_set_event_listener(g_ui, on_raw_event, NULL);
-    build_ui(g_ui);
+    build_ui(g_ui, app);
 
+    sp_app_set_animating(app, g_auto_progress);
     sp_app_run(app, on_auto_frame, NULL);
     sp_app_destroy(app);
     return 0;

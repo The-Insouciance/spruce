@@ -35,6 +35,7 @@ struct SpApp {
     SpVkRenderer *renderer;
 #endif
     double last_time;
+    bool animating;
 };
 
 /* ------------------------------------------------------------------------- */
@@ -204,7 +205,7 @@ bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud) {
     sp_ui_set_pixel_scale(ui, content_scale);
 
     double now = sp__now_seconds();
-    float dt = (float)(now - app->last_time);
+    float dt = app->last_time > 0.0 ? (float)(now - app->last_time) : 0.0f;
     if (dt < 0.0f)
         dt = 0.0f;
     app->last_time = now;
@@ -213,6 +214,8 @@ bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud) {
         frame(ui, ud);
 
     sp_ui_frame(ui, (float)w, (float)h, dt);
+    if (sp_window_should_close(win))
+        return false;
     sp_window_set_cursor(win, sp_ui_get_cursor(ui));
 
     if (w > 0 && h > 0) {
@@ -225,15 +228,19 @@ bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud) {
     } else {
         /* Minimized: wait for events without spinning. */
         sp_window_pump(win, ui, -1);
-        return true;
+        return !sp_window_should_close(win);
     }
 
     int timeout = sp_ui_next_timeout_ms(ui);
     /* Continuous animation reports 0 ms; pace it at ~60 fps. */
-    if (timeout == 0)
+    if (timeout == 0 || (app->animating && (timeout < 0 || timeout > 16)))
         timeout = 16;
     sp_window_pump(win, ui, timeout);
-    return true;
+    return !sp_window_should_close(win);
+}
+
+void sp_app_set_animating(SpApp *app, bool animating) {
+    if (app) app->animating = animating;
 }
 
 void sp_app_run(SpApp *app, SpAppFrameFn frame, void *ud) {

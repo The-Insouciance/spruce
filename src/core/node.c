@@ -189,6 +189,19 @@ void sp__process_zombies(SpUi *ui) {
     }
 }
 
+/* Operations that emit signals and then reuse node pointers need the same
+ * lifetime protection as a frame. Only the outermost operation drains. */
+bool sp__begin_deferred_destroy(SpUi *ui) {
+    if (ui->in_frame || ui->defer_destruction) return false;
+    ui->defer_destruction = true;
+    return true;
+}
+
+void sp__end_deferred_destroy(SpUi *ui) {
+    sp__process_zombies(ui);
+    ui->defer_destruction = false;
+}
+
 void sp_node_destroy(SpNode *node) {
     if (!node) return;
     SpUi *ui = node->ui;
@@ -199,7 +212,7 @@ void sp_node_destroy(SpNode *node) {
     }
     if (node->flags & SP_FLAG_DEAD) return;
 
-    if (ui->in_frame) {
+    if (ui->in_frame || ui->defer_destruction) {
         node->flags |= SP_FLAG_DEAD;
         clear_ui_refs(ui, node);
         add_zombie(ui, node);

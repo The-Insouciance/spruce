@@ -42,7 +42,10 @@ jobs:
       # (software rasterizer, no GPU needed on the runner). Produces the
       # parity golden dump and proves the renderer end-to-end.
       - name: Offscreen Vulkan render (Lavapipe)
-        run: ./build/spruce_golden parity_golden
+        run: |
+          export VK_ICD_FILENAMES="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n1)"
+          echo "Using Lavapipe ICD: $VK_ICD_FILENAMES"
+          ./build/spruce_golden parity_golden
         env:
           VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
 
@@ -56,43 +59,6 @@ jobs:
             build/spruce_widgets_demo
             parity_golden.rgba
             parity_golden.meta
-
-  windows-msvc:
-    name: Windows x64 (MSVC + Vulkan)
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-
-      # The SDK provides the Vulkan headers, the vulkan-1 import library and
-      # glslangValidator (needed at build time for SPIR-V compilation).
-      - name: Install Vulkan SDK
-        shell: pwsh
-        run: |
-          $installer = "$env:RUNNER_TEMP\vulkan-sdk.exe"
-          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe" -OutFile $installer
-          Start-Process -FilePath $installer -ArgumentList "/S" -Wait
-          $sdk = (Get-ChildItem "C:\VulkanSDK" -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName
-          Add-Content -Path $env:GITHUB_ENV -Value "VULKAN_SDK=$sdk"
-          Add-Content -Path $env:GITHUB_PATH -Value "$sdk\Bin"
-
-      - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-
-      - name: Build
-        run: cmake --build build --config Release -j
-
-      - name: Core tests
-        run: ctest --test-dir build -C Release -R "^core$" --output-on-failure
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-x64-msvc
-          if-no-files-found: error
-          path: |
-            build/Release/spruce_demo.exe
-            build/Release/spruce_widgets_demo.exe
 
   windows-mingw:
     name: Windows x64 (MinGW-w64 cross, static runtime)

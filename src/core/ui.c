@@ -106,6 +106,7 @@ void sp_ui_handle_event(SpUi *ui, const SpEvent *event) {
 void sp__ui_set_focus(SpUi *ui, SpNode *node) {
     if (node && (!sp__node_alive(node) || !node->focusable)) return;
     if (node == ui->focus) return;
+    bool drain = sp__begin_deferred_destroy(ui);
     SpNode *old = ui->focus;
     if (old) {
         old->focused = false;
@@ -119,6 +120,7 @@ void sp__ui_set_focus(SpUi *ui, SpNode *node) {
         if (node->type == SP_NODE_TEXT_INPUT) node->data.input.caret_clock = 0.0;
         sp__signal_emit(node, SP_SIGNAL_FOCUS_ENTERED, SP_SIGNAL_DATA_NONE);
     }
+    if (drain) sp__end_deferred_destroy(ui);
 }
 
 void sp__ui_request_focus(SpUi *ui, SpNode *node) {
@@ -570,7 +572,7 @@ const SpDrawList *sp_ui_frame(SpUi *ui, float width, float height, float dt) {
 
     update_animations(ui, ui->root, dt);
     sp__paint_frame(ui);
-    sp__process_zombies(ui);
+    if (!ui->defer_destruction) sp__process_zombies(ui);
     compute_timeout(ui);
     ui->in_frame = false;
     return &ui->draw;
@@ -591,7 +593,10 @@ SpFrame sp_ui_get_frame(const SpUi *ui, float pixel_scale) {
     f.clear_color = ui->theme.bg;
     return f;
 }
-int sp_ui_next_timeout_ms(const SpUi *ui) { return ui ? ui->next_timeout_ms : -1; }
+int sp_ui_next_timeout_ms(const SpUi *ui) {
+    if (!ui) return -1;
+    return ui->event_count ? 0 : ui->next_timeout_ms;
+}
 bool sp_ui_is_animating(const SpUi *ui) { return ui ? ui->animating : false; }
 SpCursor sp_ui_get_cursor(const SpUi *ui) { return ui ? ui->cursor : SP_CURSOR_DEFAULT; }
 float sp_ui_time(const SpUi *ui) { return ui ? (float)ui->time : 0.0f; }

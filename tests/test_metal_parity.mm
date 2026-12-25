@@ -123,6 +123,70 @@ static bool render_metal(SpUi *ui, const SpFrame *frame, uint8_t **out, size_t *
     return true;
 }
 
+typedef struct RenderProbe {
+    SpRect clip;
+    SpColor fill;
+} RenderProbe;
+
+static void paint_probe(SpNode *node, SpPainter *p, void *ud) {
+    (void)node;
+    const RenderProbe *probe = (const RenderProbe *)ud;
+    sp_painter_push_clip(p, probe->clip);
+    sp_painter_fill(p, sp_rect(4, 4, 20, 16), 0, probe->fill);
+    sp_painter_pop_clip(p);
+}
+
+/* Check actual pixels even when neither a Vulkan device nor an external
+ * golden is available. The first readback must wait for the first submit. */
+static bool check_metal_frames(void) {
+    char error[256];
+    SpMetalSurfaceDesc desc = {};
+    desc.type = SP_METAL_SURFACE_OFFSCREEN;
+    SpMetalRenderer *renderer = sp_metal_create(&desc, error, sizeof(error));
+    if (!renderer) {
+        fprintf(stderr, "Metal frame check initialization failed: %s\n", error);
+        return false;
+    }
+    SpUi *ui = sp_ui_create(NULL);
+    if (!ui) {
+        sp_metal_destroy(renderer);
+        return false;
+    }
+
+    RenderProbe probe = {sp_rect(0, 0, 32, 32), sp_color_rgb(255, 0, 0)};
+    const uint8_t red[] = {0, 0, 255, 255};
+    const uint8_t black[] = {0, 0, 0, 255};
+    uint8_t pixels[48 * 32 * 4];
+    sp_node_set_paint(sp_ui_root(ui), paint_probe, &probe);
+    sp_ui_frame(ui, 32, 32, 0);
+    SpFrame frame = sp_ui_get_frame(ui, 1);
+    frame.clear_color = sp_color_rgb(0, 0, 0);
+    bool ok = sp_metal_render(renderer, &frame) &&
+              sp_metal_readback_pixels(renderer, pixels, sizeof(pixels)) &&
+              memcmp(pixels, black, sizeof(black)) == 0 &&
+              memcmp(pixels + (8 * 32 + 8) * 4, red, sizeof(red)) == 0;
+    if (!ok) fprintf(stderr, "first Metal readback did not contain the submitted frame\n");
+
+    /* Submit again, then change both the target size and the draw commands
+     * without a readback in between. An empty fractional clip covers no pixel. */
+    if (ok && sp_metal_render(renderer, &frame)) {
+        probe.clip = sp_rect(8.5f, 0, 0, 32);
+        sp_ui_frame(ui, 48, 32, 0);
+        frame = sp_ui_get_frame(ui, 1);
+        frame.clear_color = sp_color_rgb(0, 0, 0);
+        ok = sp_metal_render(renderer, &frame) &&
+             sp_metal_readback_pixels(renderer, pixels, sizeof(pixels));
+        for (size_t i = 0; ok && i < sizeof(pixels); i += 4)
+            ok = memcmp(pixels + i, black, sizeof(black)) == 0;
+        if (!ok) fprintf(stderr, "resized Metal frame drew through an empty clip\n");
+    } else {
+        ok = false;
+    }
+    sp_metal_destroy(renderer);
+    sp_ui_destroy(ui);
+    return ok;
+}
+
 #ifdef SPRUCE_PARITY_WITH_VK
 static bool render_vk(SpUi *ui, const SpFrame *frame, uint8_t **out, size_t *out_size, char *err,
                       size_t err_size) {
@@ -158,6 +222,7 @@ static bool render_vk(SpUi *ui, const SpFrame *frame, uint8_t **out, size_t *out
 #endif
 
 int main(int argc, char **argv) {
+    if (!check_metal_frames()) return 1;
     int tol = 2;
     const char *golden_base = getenv("SPRUCE_GOLDEN");
     if (argc > 1) golden_base = argv[1];

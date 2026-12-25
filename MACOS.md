@@ -28,8 +28,12 @@ cmake --build build -j
 
 Metal shaders are compiled at runtime from sources embedded at build time
 (`tools/embed_shaders.py` + `shaders/*.metal`), so no Metal build toolchain is
-needed. `ctest --test-dir build --output-on-failure` runs the headless core
-suite (406 checks) plus the Metal parity test.
+needed. `ctest --test-dir build --output-on-failure` runs the core suite,
+the Metal offscreen pixel checks and parity tool, and the macOS runtime test.
+Run the full suite from a logged-in macOS desktop session with Metal access:
+the runtime test opens a temporary AppKit window and posts synthetic events
+to that window only. Use `ctest --test-dir build -R '^core$' --output-on-failure`
+for the headless core alone.
 
 ## 3. Verify render parity
 

@@ -104,7 +104,8 @@ static id<MTLRenderPipelineState> make_pipeline(SpMetalRenderer *r, NSString *ve
     d.vertexFunction = [r->library newFunctionWithName:vert];
     d.fragmentFunction = [r->library newFunctionWithName:frag];
     if (!d.vertexFunction || !d.fragmentFunction) {
-        set_err(err, err_size, "Metal shader function not found (%@ / %@)", vert, frag);
+        set_err(err, err_size, "Metal shader function not found (%s / %s)",
+                vert.UTF8String, frag.UTF8String);
         return nil;
     }
     d.vertexDescriptor = vd;
@@ -126,7 +127,7 @@ static id<MTLRenderPipelineState> make_pipeline(SpMetalRenderer *r, NSString *ve
     id<MTLRenderPipelineState> p = [r->device newRenderPipelineStateWithDescriptor:d
                                                                              error:&error];
     if (!p) {
-        set_err(err, err_size, "Metal pipeline creation failed (%@): %s", frag,
+        set_err(err, err_size, "Metal pipeline creation failed (%s): %s", frag.UTF8String,
                 error.localizedDescription.UTF8String ? error.localizedDescription.UTF8String
                                                      : "unknown error");
     }
@@ -187,8 +188,8 @@ static MTLVertexDescriptor *text_vertex_desc(void) {
 /* ---- buffers ---------------------------------------------------------------- */
 
 /* Grows like ensure_buf() in the Vulkan renderer: power-of-two capacity,
- * reused while large enough. Callers must hold the in_flight semaphore, so
- * releasing a replaced buffer (done by ARC on reassignment) is safe. */
+ * reused while large enough. The previous submission must have completed
+ * before a buffer is written or replaced. */
 static bool ensure_buffer(SpMetalRenderer *r, id<MTLBuffer> __strong *buf, NSUInteger *cap,
                           NSUInteger need, NSString *label) {
     if (*buf && *cap >= need) return true;
@@ -316,7 +317,8 @@ SpMetalRenderer *sp_metal_create(const SpMetalSurfaceDesc *surface, char *err, s
         return NULL;
     }
 
-    r->in_flight = dispatch_semaphore_create(1);
+    /* A completion notification, not an initially available frame slot. */
+    r->in_flight = dispatch_semaphore_create(0);
     r->submitted = false;
 
     if (surface->type == SP_METAL_SURFACE_MACOS) {
@@ -370,7 +372,7 @@ void sp_metal_wait_idle(SpMetalRenderer *r) {
     [cb waitUntilCompleted];
 }
 
-bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
+static bool render_frame(SpMetalRenderer *r, const SpFrame *frame) {
     if (!r || !frame || !frame->draw_list) return false;
     if (frame->width <= 0.0f || frame->height <= 0.0f) return false;
     float scale = frame->scale > 0.0f ? frame->scale : 1.0f;
@@ -471,6 +473,7 @@ bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
         if (dc->index_count == 0) continue;
         if (dc->pipeline != SP_PIPELINE_SHAPE && dc->pipeline != SP_PIPELINE_TEXT) continue;
         if (dc->pipeline == SP_PIPELINE_TEXT && !r->atlas_ready) continue;
+        if (dc->clip.w <= 0.0f || dc->clip.h <= 0.0f) continue;
 
         /* Same scissor conversion as the Vulkan renderer. */
         int x0 = (int)floorf(dc->clip.x * sx);
@@ -517,6 +520,14 @@ bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
     [cb commit];
     r->submitted = true;
     return true;
+}
+
+bool sp_metal_render(SpMetalRenderer *r, const SpFrame *frame) {
+    /* The C application loop does not have an AppKit per-frame pool.
+     * Drain temporary objects so they cannot retain pooled drawables. */
+    @autoreleasepool {
+        return render_frame(r, frame);
+    }
 }
 
 bool sp_metal_readback_pixels(SpMetalRenderer *r, uint8_t *out_bgra, size_t cap) {

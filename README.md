@@ -28,8 +28,9 @@ The core never includes Vulkan, Metal or OS headers.
 - **Text**: TrueType via vendored `stb_truetype`, UTF-8, word wrapping, font
   rasterization into a shared R8 glyph atlas. Default UI fonts (Inter and
   JetBrains Mono subsets) are embedded at build time.
-- **Immediate-safe destruction**: destroying a node from inside a signal
-  handler is deferred to the end of the frame; outside a frame it is immediate.
+- **Safe destruction during callbacks**: node destruction is deferred until
+  the end of the current frame, focus change, or radio selection update when
+  that operation is still using the node.
 - **Renderer-agnostic output**: `sp_ui_frame()` produces an `SpDrawList` of
   indexed shape/text vertices with clip commands; any renderer can consume it.
 - **Application layer**: `sp_app_create()` / `sp_app_run()` own the window,
@@ -51,7 +52,7 @@ third_party/        stb_truetype.h (vendored), xdg-shell.xml
 assets/fonts/       Embedded font subsets + OFL license texts
 tools/              embed_fonts.py, embed_shaders.py, compare_frames.py,
                     vulkan-1.def, mingw-w64-toolchain.cmake
-tests/              Headless test suite (CTest) + render-parity tooling
+tests/              Core, native macOS runtime, and render-parity tests (CTest)
 examples/           demo.c and widgets_demo.c (windowed demos), golden_dump.c
                     (parity golden)
 ```

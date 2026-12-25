@@ -58,27 +58,35 @@ static void radio_deselect_scope(SpNode *scope, SpNode *except, bool recursive, 
 }
 
 static void radio_select_impl(SpNode *radio, bool emit) {
-    if (!radio || radio->type != SP_NODE_RADIO) return;
+    if (!sp__node_alive(radio) || radio->type != SP_NODE_RADIO) return;
     if (radio->data.radio.selected) return;
+    SpUi *ui = radio->ui;
+    bool drain = emit && sp__begin_deferred_destroy(ui);
     SpNode *scope = radio_scope(radio);
     if (scope)
         radio_deselect_scope(scope, radio, scope->type == SP_NODE_RADIO_GROUP, emit);
-    radio->data.radio.selected = true;
-    if (emit) radio_emit_toggled(radio, true);
-    if (emit && scope && scope->type == SP_NODE_RADIO_GROUP)
-        radio_emit_group(scope, radio);
+    if (sp__node_alive(radio)) {
+        radio->data.radio.selected = true;
+        if (emit) radio_emit_toggled(radio, true);
+    }
+    if (emit && sp__node_alive(scope) && scope->type == SP_NODE_RADIO_GROUP)
+        radio_emit_group(scope, sp__node_alive(radio) ? radio : NULL);
+    if (drain) sp__end_deferred_destroy(ui);
 }
 
 static void radio_deselect_impl(SpNode *radio, bool emit) {
-    if (!radio || radio->type != SP_NODE_RADIO) return;
+    if (!sp__node_alive(radio) || radio->type != SP_NODE_RADIO) return;
     if (!radio->data.radio.selected) return;
+    SpUi *ui = radio->ui;
+    bool drain = emit && sp__begin_deferred_destroy(ui);
     SpNode *scope = radio_scope(radio);
     radio->data.radio.selected = false;
     if (emit) {
         radio_emit_toggled(radio, false);
-        if (scope && scope->type == SP_NODE_RADIO_GROUP)
+        if (sp__node_alive(scope) && scope->type == SP_NODE_RADIO_GROUP)
             radio_emit_group(scope, NULL);
     }
+    if (drain) sp__end_deferred_destroy(ui);
 }
 
 SpNode *sp_radio_group_create(SpNode *parent) {
@@ -162,16 +170,19 @@ void sp_radio_group_set_selected(SpNode *group, SpNode *radio) {
 }
 
 void sp_radio_group_clear_selection(SpNode *group) {
-    if (!group || group->type != SP_NODE_RADIO_GROUP) return;
+    if (!sp__node_alive(group) || group->type != SP_NODE_RADIO_GROUP) return;
+    SpUi *ui = group->ui;
+    bool drain = sp__begin_deferred_destroy(ui);
     SpNode *selected = radio_find_selected(group);
     bool changed = selected != NULL;
     for (int guard = 0; selected && guard < (int)group->child_count + 1; guard++) {
         selected->data.radio.selected = false;
         radio_emit_toggled(selected, false);
-        if (!sp__node_alive(group)) return;
+        if (!sp__node_alive(group)) break;
         selected = radio_find_selected(group);
     }
     if (changed && sp__node_alive(group)) radio_emit_group(group, NULL);
+    if (drain) sp__end_deferred_destroy(ui);
 }
 
 static void radio_activate(SpNode *n, SpUi *ui) {

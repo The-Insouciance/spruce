@@ -32,7 +32,7 @@ typedef enum SpColorPickerShape {
 SP_API SpNode *sp_box_create(SpNode *parent);
 SP_API SpNode *sp_row_create(SpNode *parent);     /* direction = ROW */
 SP_API SpNode *sp_column_create(SpNode *parent);  /* direction = COLUMN */
-/* Themed surface panel: background, border, radius, shadow and padding. */
+/* Themed surface panel: background, border, radius and padding. */
 SP_API SpNode *sp_panel_create(SpNode *parent);
 
 /* ---- Label --------------------------------------------------------------- */

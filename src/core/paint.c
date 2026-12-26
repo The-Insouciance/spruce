@@ -43,8 +43,6 @@ void sp__paint_widget_bg(SpNode *n, SpPainter *p, SpUi *ui) {
         if (n->flags & SP_FLAG_PANEL) {
             sp__paint_styled_rect(n, p, n->rect, th->radius_panel, true, th->surface, th->surface,
                                   true, th->border, th->border_width);
-            if (!(n->style.flags & SP_STYLE_SHADOW) && th->shadow.a > 0.0f)
-                sp_painter_shadow(p, n->rect, th->radius_panel, th->shadow, 28.0f, 0.0f, 10.0f);
         } else {
             sp__paint_styled_rect(n, p, n->rect, 0.0f, false, th->surface, th->surface,
                                   false, th->border, 0.0f);

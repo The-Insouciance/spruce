@@ -32,6 +32,7 @@ static void parity_build(SpUi *ui) {
     sp_node_set_radius(panel, 10);
     sp_node_set_gap(panel, 8);
     sp_node_set_background_gradient(panel, sp_color_rgb(46, 58, 74), sp_color_rgb(30, 38, 50));
+    sp_node_set_shadow(panel, sp_color_rgba(0, 0, 0, 115), 14.0f, 0.0f, 5.0f);
 
     SpNode *title = sp_label_create(panel, "Render parity");
     sp_label_set_font(title, th->font_title);

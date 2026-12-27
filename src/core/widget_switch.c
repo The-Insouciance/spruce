@@ -11,6 +11,7 @@ static void switch_emit(SpNode *n, bool checked) {
 static void switch_toggle(SpNode *n) {
     bool next = !n->data.switch_.checked;
     n->data.switch_.checked = next;
+    sp_ui_request_redraw(n->ui);
     switch_emit(n, next);
 }
 
@@ -28,12 +29,14 @@ void sp_switch_set_checked(SpNode *sw, bool checked) {
     if (!sw || sw->type != SP_NODE_SWITCH) return;
     if (sw->data.switch_.checked == checked) return;
     sw->data.switch_.checked = checked;
+    sp_ui_request_redraw(sw->ui);
     switch_emit(sw, checked);
 }
 
 void sp_switch_set_checked_no_signal(SpNode *sw, bool checked) {
     if (!sw || sw->type != SP_NODE_SWITCH) return;
     sw->data.switch_.checked = checked;
+    sp_ui_request_redraw(sw->ui);
 }
 
 bool sp_switch_is_checked(const SpNode *sw) {

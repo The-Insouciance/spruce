@@ -57,6 +57,7 @@ static void button_activate(SpNode *n, SpUi *ui) {
     memset(&d, 0, sizeof(d));
     if (n->data.button.toggle_mode) {
         n->data.button.active_state = !n->data.button.active_state;
+        sp_ui_request_redraw(n->ui);
         d.b = n->data.button.active_state;
         sp__signal_emit(n, SP_SIGNAL_TOGGLED, d);
     }
@@ -95,12 +96,14 @@ const char *sp_button_get_text(const SpNode *button) {
 void sp_button_set_variant(SpNode *button, SpButtonVariant variant) {
     if (!button || button->type != SP_NODE_BUTTON) return;
     button->data.button.variant = variant;
+    sp_ui_request_redraw(button->ui);
 }
 
 void sp_button_set_toggle_mode(SpNode *button, bool toggle_mode) {
     if (!button || button->type != SP_NODE_BUTTON) return;
     button->data.button.toggle_mode = toggle_mode;
     if (!toggle_mode) button->data.button.active_state = false;
+    sp_ui_request_redraw(button->ui);
 }
 
 bool sp_button_get_toggle_mode(const SpNode *button) {
@@ -111,6 +114,7 @@ void sp_button_set_active(SpNode *button, bool active) {
     if (!button || button->type != SP_NODE_BUTTON) return;
     if (button->data.button.active_state == active) return;
     button->data.button.active_state = active;
+    sp_ui_request_redraw(button->ui);
     if (button->data.button.toggle_mode) {
         SpSignalData d;
         memset(&d, 0, sizeof(d));
@@ -122,6 +126,7 @@ void sp_button_set_active(SpNode *button, bool active) {
 void sp_button_set_active_no_signal(SpNode *button, bool active) {
     if (!button || button->type != SP_NODE_BUTTON) return;
     button->data.button.active_state = active;
+    sp_ui_request_redraw(button->ui);
 }
 
 bool sp_button_is_active(const SpNode *button) {

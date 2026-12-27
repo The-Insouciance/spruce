@@ -210,7 +210,9 @@ static void build_ui(SpUi *ui) {
     sp_node_set_gap(spinner_switch_row, 10);
     sp_node_set_align(spinner_switch_row, SP_ALIGN_CENTER);
     SpNode *spinner_switch = sp_switch_create(spinner_switch_row);
-    sp_switch_set_checked_no_signal(spinner_switch, true);
+    /* Off by default: a visible spinner runs a continuous animation, so the
+     * demo starts idle and only animates while the user enables it. */
+    sp_switch_set_checked_no_signal(spinner_switch, false);
     sp_signal_connect(spinner_switch, SP_SIGNAL_TOGGLED, on_spinner_toggled, NULL, NULL);
     SpNode *spinner_switch_label = sp_label_create(spinner_switch_row, "Show spinner");
     sp_label_set_color(spinner_switch_label, th->text_muted);
@@ -238,7 +240,8 @@ static void build_ui(SpUi *ui) {
     sp_node_set_gap(spinner_row, 10);
     sp_node_set_align(spinner_row, SP_ALIGN_CENTER);
     g_spinner = sp_spinner_create(spinner_row);
-    g_spinner_status = small_muted_label(spinner_row, "Visible - animating continuously");
+    sp_node_set_visible(g_spinner, false);
+    g_spinner_status = small_muted_label(spinner_row, "Hidden");
 
     /* ---- right: color pickers ------------------------------------------- */
     SpNode *right = sp_panel_create(main_row);

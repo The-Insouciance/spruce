@@ -2436,6 +2436,153 @@ static void test_pixel_scale_text(void) {
     sp_ui_destroy(ui);
 }
 
+static void test_on_demand_redraw(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *root = sp_ui_root(ui);
+    CHECK(sp_ui_needs_redraw(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == 0);
+    CHECK(!sp_ui_needs_redraw(NULL));
+    CHECK(sp_ui_next_timeout_ms(NULL) == -1);
+    sp_ui_request_redraw(NULL);
+
+    SpNode *box = sp_box_create(root);
+    SpNode *label = sp_label_create(box, "Idle");
+    SpNode *btn = sp_button_create(box, "Button");
+    SpNode *check = sp_checkbox_create(box, "Check");
+    SpNode *slider = sp_slider_create(box, 0.0, 10.0, 2.0);
+    SpNode *progress = sp_progress_create(box, 0.25);
+    SpNode *picker = sp_color_picker_create(box, SP_COLOR_PICKER_SQUARE,
+                                            sp_color_rgb(10, 20, 30));
+    SpNode *input = sp_text_input_create(box, "Placeholder");
+    SpNode *search = sp_search_bar_create(box, "Search");
+    SpNode *scroll = sp_scroll_create(box);
+    SpNode *radio_group = sp_radio_group_create(box);
+    SpNode *radio_a = sp_radio_create(radio_group, "A");
+    SpNode *radio_b = sp_radio_create(radio_group, "B");
+    SpNode *sw = sp_switch_create(box);
+
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_ui_needs_redraw(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == -1);
+    sp_ui_set_pixel_scale(ui, 1.0f); /* unchanged: no request */
+    CHECK(!sp_ui_needs_redraw(ui));
+
+#define EXPECT_REDRAW(stmt) do { \
+        stmt; \
+        CHECK(sp_ui_needs_redraw(ui)); \
+        CHECK(sp_ui_next_timeout_ms(ui) == 0); \
+        sp_ui_frame(ui, 400, 300, 0); \
+        CHECK(!sp_ui_needs_redraw(ui)); \
+        CHECK(sp_ui_next_timeout_ms(ui) == -1); \
+    } while (0)
+
+    EXPECT_REDRAW(sp_ui_request_redraw(ui));
+    EXPECT_REDRAW(sp_label_set_color(label, sp_color_rgb(200, 100, 50)));
+    EXPECT_REDRAW(sp_label_clear_color(label));
+    EXPECT_REDRAW(sp_label_set_align(label, SP_TEXT_CENTER));
+    EXPECT_REDRAW(sp_label_set_font(label, sp_ui_theme(ui)->font_bold));
+    EXPECT_REDRAW(sp_label_set_wrap(label, true));
+    EXPECT_REDRAW(sp_label_set_text(label, "Changed"));
+    EXPECT_REDRAW(sp_node_set_visible(label, false));
+    EXPECT_REDRAW(sp_node_set_visible(label, true));
+    EXPECT_REDRAW(sp_node_set_enabled(btn, false));
+    EXPECT_REDRAW(sp_node_set_enabled(btn, true));
+    EXPECT_REDRAW(sp_node_set_margin(btn, 1.0f, 2.0f, 3.0f, 4.0f));
+    EXPECT_REDRAW(sp_node_set_clip(box, true));
+    EXPECT_REDRAW(sp_node_set_background(box, sp_color_rgb(12, 34, 56)));
+    EXPECT_REDRAW(sp_node_set_radius(box, 4.0f));
+    EXPECT_REDRAW(sp_node_clear_background(box));
+    EXPECT_REDRAW(sp_node_set_paint(box, NULL, NULL));
+    EXPECT_REDRAW(sp_button_set_variant(btn, SP_BUTTON_PRIMARY));
+    EXPECT_REDRAW(sp_button_set_active_no_signal(btn, true));
+    EXPECT_REDRAW(sp_checkbox_set_checked_no_signal(check, true));
+    EXPECT_REDRAW(sp_checkbox_set_checked_no_signal(check, false));
+    EXPECT_REDRAW(sp_slider_set_value_no_signal(slider, 5.0));
+    EXPECT_REDRAW(sp_slider_set_step(slider, 1.0));
+    EXPECT_REDRAW(sp_slider_set_range(slider, 0.0, 20.0));
+    EXPECT_REDRAW(sp_progress_set_value(progress, 0.75));
+    EXPECT_REDRAW(sp_text_input_set_text_no_signal(input, "abc"));
+    EXPECT_REDRAW(sp_text_input_set_text(input, "abcd"));
+    EXPECT_REDRAW(sp_text_input_set_placeholder(input, "New placeholder"));
+    EXPECT_REDRAW(sp_text_input_set_max_length(input, 32));
+    EXPECT_REDRAW(sp_search_bar_set_clearable(search, false));
+    EXPECT_REDRAW(sp_search_bar_set_clearable(search, true));
+    EXPECT_REDRAW(sp_search_bar_set_placeholder(search, "Find"));
+    EXPECT_REDRAW(sp_search_bar_set_text_no_signal(search, "hello"));
+    EXPECT_REDRAW(sp_search_bar_set_text(search, "hello2"));
+    EXPECT_REDRAW(sp_scroll_set_offset(scroll, 5.0f, 10.0f));
+    EXPECT_REDRAW(sp_scroll_set_offset_immediate(scroll, 0.0f, 0.0f));
+    EXPECT_REDRAW(sp_radio_set_selected_no_signal(radio_a, true));
+    EXPECT_REDRAW(sp_radio_set_selected(radio_b, true));
+    EXPECT_REDRAW(sp_radio_group_clear_selection(radio_group));
+    EXPECT_REDRAW(sp_radio_set_selected(radio_a, true));
+    EXPECT_REDRAW(sp_radio_set_selected_no_signal(radio_a, false));
+    EXPECT_REDRAW(sp_color_picker_set_shape(picker, SP_COLOR_PICKER_CIRCLE));
+    EXPECT_REDRAW(sp_color_picker_set_color_no_signal(picker, sp_color_rgb(50, 60, 70)));
+    EXPECT_REDRAW(sp_color_picker_set_color(picker, sp_color_rgb(80, 90, 100)));
+    SpTheme light = sp_theme_light();
+    EXPECT_REDRAW(sp_ui_set_theme(ui, &light));
+    EXPECT_REDRAW(sp_ui_set_pixel_scale(ui, 2.0f));
+    EXPECT_REDRAW(sp_ui_set_pixel_scale(ui, 1.0f));
+#undef EXPECT_REDRAW
+
+    /* Switch changes animate the knob for a few frames, then go idle. */
+    sp_switch_set_checked_no_signal(sw, true);
+    CHECK(sp_ui_needs_redraw(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == 0);
+    for (int i = 0; i < 100; i++) {
+        sp_ui_frame(ui, 400, 300, 0.05f);
+        if (!sp_ui_is_animating(ui)) break;
+    }
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_ui_is_animating(ui));
+    CHECK(!sp_ui_needs_redraw(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == -1);
+    sp_switch_set_checked(sw, false);
+    CHECK(sp_ui_needs_redraw(ui));
+    for (int i = 0; i < 100; i++) {
+        sp_ui_frame(ui, 400, 300, 0.05f);
+        if (!sp_ui_is_animating(ui)) break;
+    }
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_ui_needs_redraw(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == -1);
+
+    /* Node creation and destruction also schedule a frame. */
+    SpNode *late = sp_node_create(box);
+    CHECK(late && sp_ui_needs_redraw(ui));
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_ui_needs_redraw(ui));
+    sp_node_destroy(late);
+    CHECK(sp_ui_needs_redraw(ui));
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_ui_needs_redraw(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == -1);
+
+    /* Queued input requests a frame and is consumed by it. */
+    push_move(ui, 390.0f, 290.0f);
+    CHECK(sp_ui_needs_redraw(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_ui_needs_redraw(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == -1);
+
+    /* State changes processed during a frame are painted by that frame and
+     * do not leave the UI permanently dirty. */
+    sp_button_set_active_no_signal(btn, false);
+    sp_button_set_toggle_mode(btn, true);
+    sp_node_grab_focus(btn);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(!sp_ui_needs_redraw(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == -1);
+    push_key(ui, SP_KEY_ENTER, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(sp_button_is_active(btn));
+    CHECK(!sp_ui_needs_redraw(ui));
+    CHECK(sp_ui_next_timeout_ms(ui) == -1);
+    sp_ui_destroy(ui);
+}
+
 int main(void) {
     printf("Spruce core tests\n");
     RUN(test_colors);
@@ -2483,6 +2630,7 @@ int main(void) {
     RUN(test_idle_ui_wakes_for_queued_event);
     RUN(test_get_frame);
     RUN(test_pixel_scale_text);
+    RUN(test_on_demand_redraw);
     printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

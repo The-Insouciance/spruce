@@ -15,7 +15,7 @@ static SpNode *g_progress_slider;
 static SpNode *g_text_echo;
 static SpNode *g_scroll_status;
 static int g_clicks;
-static bool g_auto_progress = true;
+static bool g_auto_progress = false; /* off by default so the demo starts idle */
 static bool g_light_theme;
 static bool g_fullscreen;
 static SpNode *g_theme_button;
@@ -205,7 +205,7 @@ static void build_ui(SpUi *ui, SpApp *app) {
     sp_node_set_height(g_progress, sp_px(10));
 
     SpNode *auto_check = sp_checkbox_create(left, "Animate progress");
-    sp_checkbox_set_checked_no_signal(auto_check, true);
+    sp_checkbox_set_checked_no_signal(auto_check, false);
     sp_signal_connect(auto_check, SP_SIGNAL_TOGGLED, on_auto_progress, app, NULL);
 
     section_label(left, "TEXT INPUT");

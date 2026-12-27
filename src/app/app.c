@@ -10,6 +10,7 @@
 #include "spruce/spruce_vk.h"
 #include "spruce/spruce_metal.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,6 +37,9 @@ struct SpApp {
 #endif
     double last_time;
     bool animating;
+    bool has_rendered;
+    uint32_t last_width, last_height;
+    float last_scale;
 };
 
 /* ------------------------------------------------------------------------- */
@@ -192,6 +196,20 @@ void sp_app_destroy(SpApp *app) {
     free(app);
 }
 
+static bool sp__app_needs_frame(const SpApp *app, uint32_t w, uint32_t h,
+                                float content_scale) {
+    if (!app->has_rendered)
+        return true;
+    if (w != app->last_width || h != app->last_height)
+        return true;
+    if (fabsf(content_scale - app->last_scale) > 1e-4f)
+        return true;
+    if (app->animating || sp_ui_needs_redraw(app->ui))
+        return true;
+    /* 0 = queued input or animation, >0 = caret/other wake-up timer. */
+    return sp_ui_next_timeout_ms(app->ui) >= 0;
+}
+
 bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud) {
     if (!app || sp_window_should_close(app->window))
         return false;
@@ -202,6 +220,31 @@ bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud) {
     uint32_t w = 0, h = 0;
     sp_window_get_size(win, &w, &h);
     float content_scale = sp_window_get_content_scale(win);
+
+    if (w == 0 || h == 0) {
+        /* Minimized: wait for events without spinning or processing frames;
+         * restoring the window must render a fresh frame even if it returns
+         * to the same size. */
+        sp_window_pump(win, ui, -1);
+        app->last_time = sp__now_seconds();
+        app->has_rendered = false;
+        return !sp_window_should_close(win);
+    }
+
+    if (!sp__app_needs_frame(app, w, h, content_scale)) {
+        /* Idle: nothing animating, nothing changed and no queued input or
+         * timer. Block until the platform delivers an event. Ignore the idle
+         * wall time for the next frame's delta so animations that start from
+         * the event (e.g. hover) do not jump ahead by the whole idle span. */
+        sp_window_pump(win, ui, -1);
+        app->last_time = sp__now_seconds();
+        return !sp_window_should_close(win);
+    }
+
+    app->has_rendered = true;
+    app->last_width = w;
+    app->last_height = h;
+    app->last_scale = content_scale;
     sp_ui_set_pixel_scale(ui, content_scale);
 
     double now = sp__now_seconds();
@@ -218,18 +261,12 @@ bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud) {
         return false;
     sp_window_set_cursor(win, sp_ui_get_cursor(ui));
 
-    if (w > 0 && h > 0) {
-        SpFrame fr = sp_ui_get_frame(ui, content_scale);
+    SpFrame fr = sp_ui_get_frame(ui, content_scale);
 #if defined(__APPLE__)
-        sp_metal_render(app->renderer, &fr);
+    sp_metal_render(app->renderer, &fr);
 #else
-        sp_vk_render(app->renderer, &fr);
+    sp_vk_render(app->renderer, &fr);
 #endif
-    } else {
-        /* Minimized: wait for events without spinning. */
-        sp_window_pump(win, ui, -1);
-        return !sp_window_should_close(win);
-    }
 
     int timeout = sp_ui_next_timeout_ms(ui);
     /* Continuous animation reports 0 ms; pace it at ~60 fps. */

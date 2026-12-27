@@ -95,6 +95,7 @@ static bool cp_update_color(SpNode *n, bool emit) {
                                 n->data.colorpicker.val, n->data.colorpicker.alpha);
     bool changed = sp_color_pack(next) != sp_color_pack(n->data.colorpicker.color);
     n->data.colorpicker.color = next;
+    sp_ui_request_redraw(n->ui);
     if (changed && emit) {
         SpSignalData d;
         memset(&d, 0, sizeof(d));
@@ -126,6 +127,7 @@ void sp_color_picker_set_shape(SpNode *picker, SpColorPickerShape shape) {
     if (!picker || picker->type != SP_NODE_COLOR_PICKER) return;
     picker->data.colorpicker.shape = shape == SP_COLOR_PICKER_CIRCLE
         ? SP_COLOR_PICKER_CIRCLE : SP_COLOR_PICKER_SQUARE;
+    sp_ui_request_redraw(picker->ui);
 }
 
 SpColorPickerShape sp_color_picker_get_shape(const SpNode *picker) {
@@ -140,6 +142,7 @@ void sp_color_picker_set_color_no_signal(SpNode *picker, SpColor color) {
     picker->data.colorpicker.color = c;
     cp_rgb_to_hsv(c, &picker->data.colorpicker.hue, &picker->data.colorpicker.sat,
                   &picker->data.colorpicker.val);
+    sp_ui_request_redraw(picker->ui);
 }
 
 void sp_color_picker_set_color(SpNode *picker, SpColor color) {
@@ -150,6 +153,7 @@ void sp_color_picker_set_color(SpNode *picker, SpColor color) {
     picker->data.colorpicker.color = c;
     cp_rgb_to_hsv(c, &picker->data.colorpicker.hue, &picker->data.colorpicker.sat,
                   &picker->data.colorpicker.val);
+    sp_ui_request_redraw(picker->ui);
     if (changed) {
         SpSignalData d;
         memset(&d, 0, sizeof(d));

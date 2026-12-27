@@ -82,8 +82,8 @@ renders a fixed scene offscreen and dumps BGRA8 pixels; on macOS `spruce_parity`
 renders the same scene with Metal and compares against the golden dump and/or
 MoltenVK (see MACOS.md).
 
-A core test executable (`spruce_tests`, ~650 checks over API/layout/widgets/
-draw) is built by default and wired into CTest.
+A core test executable (`spruce_tests`, ~900 checks over API/layout/widgets/
+draw/on-demand redraw) is built by default and wired into CTest.
 
 When a renderer and platform backend are available, the `spruce_app`
 convenience layer (see `include/spruce/app.h`) and two windowed demos built
@@ -177,11 +177,18 @@ Wayland/Win32), Windows console attachment and fatal-error message boxes,
 monotonic delta time, HiDPI content scale, the event pump, animation/idle
 pacing and teardown are all owned by the `spruce_app` layer
 (`include/spruce/app.h`) — the application only builds the node tree and
-reacts to signals. Per-frame app logic (animations, live values) goes into
-an `SpAppFrameFn` callback passed to `sp_app_run()` (see
-`examples/demo.c`); `sp_app_frame()` offers a single-step variant for custom
-loops, and `sp_app_window()` / `sp_app_ui()` expose the owned low-level
-objects, so nothing is hidden behind the convenience layer.
+reacts to signals. Frames are rendered **on demand**: when no widget is
+animating, no caret/timer is pending, no input is queued, no redraw was
+requested and no app-owned animation is active, the loop blocks in the
+platform event pump without calling the frame callback or renderer (0% idle
+CPU). All state setters, theme/scale changes and events mark a redraw
+automatically; call `sp_ui_request_redraw(ui)` after changing custom paint
+data. Per-frame app logic (animations, live values) goes into an
+`SpAppFrameFn` callback passed to `sp_app_run()` (see `examples/demo.c`) and
+must keep `sp_app_set_animating(app, true)` set while it needs continuous
+frames; `sp_app_frame()` offers a single-step variant for custom loops, and
+`sp_app_window()` / `sp_app_ui()` expose the owned low-level objects, so
+nothing is hidden behind the convenience layer.
 
 ### Low-level, headless usage
 
@@ -296,7 +303,7 @@ sp_node_clear_shadow(node);
 | `sp_search_bar_create(parent, placeholder)` | `text_changed` (const char *), `search_submitted` (const char *), `cleared` |
 | `sp_color_picker_create(parent, shape, color)` | `color_changed` (`SpColor`), `drag_started`, `drag_ended` |
 | `sp_progress_create(parent, value)` | — |
-| `sp_spinner_create(parent)` | — (animates continuously while visible/enabled) |
+| `sp_spinner_create(parent)` | — (animates continuously while visible/enabled; scheduling is on-demand otherwise) |
 | `sp_scroll_create(parent)` | `scrolled` (`SpVec2` target offset) |
 
 Setters that change state (`sp_button_set_active`, `sp_checkbox_set_checked`,
@@ -352,7 +359,14 @@ text, modifiers, focus, resize, quit). Events are processed in order inside
 5. Paint into the draw list
 6. Process deferred destroys
 7. Compute `sp_ui_next_timeout_ms()`:
-   `0` = animating, `>0` = caret blink timer, `-1` = idle
+   `0` = queued input, pending redraw or animating, `>0` = caret blink timer,
+   `-1` = idle
+
+For custom low-level loops, `sp_ui_needs_redraw(ui)` reports mutations since
+the last frame and `sp_ui_request_redraw(ui)` forces one; combined with
+`sp_ui_next_timeout_ms()` (`>= 0` means a frame/timer is pending) this gives
+the same on-demand scheduling `sp_app_run()` uses. `sp_ui_frame()` itself
+always runs a frame unconditionally.
 
 Pointer capture routes drags to the pressed widget. `Tab` / `Shift+Tab` move
 focus among focusable widgets; `ui->focus_visible` toggles focus rings (shown

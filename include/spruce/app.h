@@ -9,9 +9,11 @@
  *   - monotonic delta-time bookkeeping (no user-visible clock)
  *   - native surface extraction from the window
  *   - renderer selection: native Metal on macOS, Vulkan on Wayland/Win32
- *   - the event-pump / frame / present / idle-and-animation pacing loop
- *     (content scale, minimized handling, ~60 fps cap for continuous
- *     animation, wake-up timers)
+ *   - the on-demand event-pump / frame / present loop (renders only when
+ *     input arrives, state needs a redraw, a caret timer fires, an animation
+ *     is active or the window size/scale changes; otherwise blocks in the
+ *     event pump with zero idle work; ~60 fps cap for continuous animation,
+ *     minimized handling, wake-up timers)
  *   - teardown order (renderer, UI context, window)
  *
  * The full low-level API (spruce/platform.h, spruce/ui.h, spruce_vk.h,
@@ -43,10 +45,13 @@ typedef struct SpAppDesc {
     void *event_ud;
 } SpAppDesc;
 
-/* Called once per frame, after events were pumped and delta time was
- * updated, before layout/painting. Per-frame app logic (animations, live
+/* Called once per rendered frame, after events were pumped and delta time
+ * was updated, before layout/painting. Per-frame app logic (animations, live
  * values) belongs here; the node tree itself is built once up front with
- * the sp_*_create widget APIs. */
+ * the sp_*_create widget APIs. Idle frames are skipped, so an animation
+ * driven from this callback must call sp_app_set_animating(app, true) while
+ * it needs continuous frames (event-driven state changes schedule a single
+ * frame automatically). */
 typedef void (*SpAppFrameFn)(SpUi *ui, void *ud);
 
 /* Create an application: attach the parent console (Windows), create the
@@ -61,21 +66,27 @@ SP_API SpApp *sp_app_create(const SpAppDesc *desc, char *err, size_t err_size);
 SP_API void sp_app_destroy(SpApp *app);
 
 /* Run the frame loop until the window closes. `frame` (optional) is invoked
- * once per frame before layout/painting; `ud` is passed through. */
+ * once per rendered frame before layout/painting; `ud` is passed through.
+ * When the UI is idle the loop blocks in the platform event pump instead of
+ * rendering. */
 SP_API void sp_app_run(SpApp *app, SpAppFrameFn frame, void *ud);
 
-/* Single frame step: update pixel scale and delta time, invoke `frame`,
- * process queued input, lay out / paint the UI, present it, then pump
- * platform events for the next frame. Returns false once the window should
- * close, after which sp_app_destroy() may be called.
- * sp_app_run() is equivalent to `while (sp_app_frame(app, frame, ud)) {}`
- * with an initial pump; use it when per-frame logic needs to live in the
- * loop itself. */
+/* Single on-demand step: when something needs a frame (queued input, pending
+ * redraw, active animation/caret timer, app-owned animation, size/scale
+ * change or the very first frame), update pixel scale and delta time, invoke
+ * `frame`, process queued input, lay out / paint the UI, present it, then
+ * pump platform events for the next frame. When idle (or minimized) it skips
+ * the callback/layout/paint/present and simply blocks in the event pump.
+ * Returns false once the window should close, after which sp_app_destroy()
+ * may be called. sp_app_run() is equivalent to
+ * `while (sp_app_frame(app, frame, ud)) {}` with an initial pump; use it when
+ * per-frame logic needs to live in the loop itself. */
 SP_API bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud);
 
-/* Keep scheduling frames while application-owned animation is active,
- * even if the UI itself is idle. Call on the app thread, before running
- * or from a frame/event callback. Defaults to false. */
+/* Keep scheduling frames (~60 fps cap) while application-owned animation is
+ * active, even if the UI itself is idle. When false and nothing in the UI is
+ * animating/needs redraw, the loop blocks in the event pump. Call on the app
+ * thread, before running or from a frame/event callback. Defaults to false. */
 SP_API void sp_app_set_animating(SpApp *app, bool animating);
 
 /* Owned objects; the full low-level API remains usable on them. */

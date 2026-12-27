@@ -263,6 +263,7 @@ struct SpUi {
 
     bool in_frame;
     bool tree_dirty;
+    bool needs_redraw;
     double time;
     float dt;      /* clamped dt used for animation smoothing */
     float raw_dt;  /* unclamped dt since last frame (caret blink timing) */

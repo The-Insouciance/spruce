@@ -101,6 +101,7 @@ void sp__scroll_on_press(SpNode *n, SpUi *ui, float px, float py) {
             float scroll_range = n->data.scroll.content_h - n->data.scroll.view_h;
             n->data.scroll.dragging_y = true;
             n->data.scroll.drag_start_pointer = py;
+            sp_ui_request_redraw(n->ui);
             if (!sp_rect_contains(g.thumb_y, px, py)) {
                 float travel = g.track_y.h - g.thumb_y.h;
                 float t = travel > 0.5f ? (py - g.track_y.y - g.thumb_y.h * 0.5f) / travel : 0.0f;
@@ -118,8 +119,10 @@ bool sp__scroll_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton butto
     (void)ui;
     (void)inside;
     if (button != SP_MOUSE_LEFT) return false;
+    bool was_dragging = n->data.scroll.dragging_y || n->data.scroll.dragging_x;
     n->data.scroll.dragging_y = false;
     n->data.scroll.dragging_x = false;
+    if (was_dragging) sp_ui_request_redraw(n->ui);
     return false;
 }
 

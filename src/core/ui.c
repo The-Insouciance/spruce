@@ -66,6 +66,15 @@ void sp_ui_set_theme(SpUi *ui, const SpTheme *theme) {
     if (!ui->theme.font_title) ui->theme.font_title = old.font_title;
     if (!ui->theme.font_small) ui->theme.font_small = old.font_small;
     if (!ui->theme.font_mono) ui->theme.font_mono = old.font_mono;
+    sp__node_mark_dirty(ui);
+}
+
+void sp_ui_request_redraw(SpUi *ui) {
+    if (ui) ui->needs_redraw = true;
+}
+
+bool sp_ui_needs_redraw(const SpUi *ui) {
+    return ui ? ui->needs_redraw : false;
 }
 
 void sp_ui_set_event_listener(SpUi *ui, void (*fn)(const SpEvent *ev, void *ud), void *ud) {
@@ -84,10 +93,12 @@ void sp_ui_set_pixel_scale(SpUi *ui, float pixel_scale) {
      * layout metrics do not change. */
     sp__fonts_reset_glyphs(ui);
     sp__atlas_reset(&ui->atlas);
+    sp_ui_request_redraw(ui);
 }
 
 void sp_ui_handle_event(SpUi *ui, const SpEvent *event) {
     if (!ui || !event) return;
+    ui->needs_redraw = true;
     /* Observers see every event immediately, even before the next frame
      * consumes the queue (shortcuts, fullscreen toggles, logging). */
     if (ui->event_listener) ui->event_listener(event, ui->event_listener_ud);
@@ -106,6 +117,7 @@ void sp_ui_handle_event(SpUi *ui, const SpEvent *event) {
 void sp__ui_set_focus(SpUi *ui, SpNode *node) {
     if (node && (!sp__node_alive(node) || !node->focusable)) return;
     if (node == ui->focus) return;
+    ui->needs_redraw = true;
     bool drain = sp__begin_deferred_destroy(ui);
     SpNode *old = ui->focus;
     if (old) {
@@ -205,6 +217,7 @@ static void update_hover(SpUi *ui) {
     }
     SpNode *old = ui->hovered;
     ui->hovered = target;
+    ui->needs_redraw = true;
     if (old) {
         old->hovered = false;
         if (sp__node_alive(old)) emit_pointer(ui, old, SP_SIGNAL_POINTER_EXITED, SP_MOUSE_NONE);
@@ -431,7 +444,7 @@ static void process_event(SpUi *ui, const SpEvent *ev) {
         }
         if (sc) {
             sp__scroll_on_wheel(sc, ui, ev->wheel.dx, ev->wheel.dy);
-            ui->tree_dirty = true;
+            sp__node_mark_dirty(ui);
         }
         break;
     }
@@ -535,6 +548,7 @@ const SpDrawList *sp_ui_frame(SpUi *ui, float width, float height, float dt) {
     ui->in_frame = true;
     ui->tree_dirty = false;
     ui->animating = false;
+    ui->needs_redraw = false;
     ui->width = width;
     ui->height = height;
     ui->screen = sp_rect(0.0f, 0.0f, width, height);
@@ -571,6 +585,10 @@ const SpDrawList *sp_ui_frame(SpUi *ui, float width, float height, float dt) {
     if (ui->tree_dirty) sp__layout_run(ui, width, height);
 
     update_animations(ui, ui->root, dt);
+    /* State changes made while processing this frame are included in the
+     * paint below; only requests raised after painting (e.g. from destroyed
+     * handlers) need another frame. */
+    ui->needs_redraw = false;
     sp__paint_frame(ui);
     if (!ui->defer_destruction) sp__process_zombies(ui);
     compute_timeout(ui);
@@ -595,7 +613,8 @@ SpFrame sp_ui_get_frame(const SpUi *ui, float pixel_scale) {
 }
 int sp_ui_next_timeout_ms(const SpUi *ui) {
     if (!ui) return -1;
-    return ui->event_count ? 0 : ui->next_timeout_ms;
+    if (ui->event_count || ui->needs_redraw) return 0;
+    return ui->next_timeout_ms;
 }
 bool sp_ui_is_animating(const SpUi *ui) { return ui ? ui->animating : false; }
 SpCursor sp_ui_get_cursor(const SpUi *ui) { return ui ? ui->cursor : SP_CURSOR_DEFAULT; }

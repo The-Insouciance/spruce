@@ -39,11 +39,14 @@ SpNode *sp__node_alloc(SpUi *ui, SpNodeType type, SpNode *parent) {
         parent->children[parent->child_count++] = n;
         if (ui->in_frame) ui->tree_dirty = true;
     }
+    if (ui) ui->needs_redraw = true;
     return n;
 }
 
 void sp__node_mark_dirty(SpUi *ui) {
-    if (ui && ui->in_frame) ui->tree_dirty = true;
+    if (!ui) return;
+    ui->needs_redraw = true;
+    if (ui->in_frame) ui->tree_dirty = true;
 }
 
 bool sp__node_alive(const SpNode *node) {
@@ -212,6 +215,7 @@ void sp_node_destroy(SpNode *node) {
     }
     if (node->flags & SP_FLAG_DEAD) return;
 
+    ui->needs_redraw = true;
     if (ui->in_frame || ui->defer_destruction) {
         node->flags |= SP_FLAG_DEAD;
         clear_ui_refs(ui, node);
@@ -274,6 +278,7 @@ void sp_node_set_mouse_filter(SpNode *node, SpMouseFilter filter) {
     if (!node) return;
     node->mouse_filter = filter;
     node->mouse_filter_set = true;
+    sp_ui_request_redraw(node->ui);
 }
 SpMouseFilter sp_node_get_mouse_filter(const SpNode *node) {
     return node ? node->mouse_filter : SP_MOUSE_PASS;
@@ -301,17 +306,23 @@ void sp_node_set_focusable(SpNode *node, bool focusable) {
     if (!node) return;
     node->focusable = focusable;
     node->focusable_set = true;
+    sp_ui_request_redraw(node->ui);
     if (!focusable && node->ui && node->ui->focus == node)
         sp__ui_request_focus(node->ui, NULL);
 }
 bool sp_node_is_focusable(const SpNode *node) { return node ? node->focusable : false; }
 
-void sp_node_set_cursor(SpNode *node, SpCursor cursor) { if (node) node->cursor = cursor; }
+void sp_node_set_cursor(SpNode *node, SpCursor cursor) {
+    if (!node) return;
+    node->cursor = cursor;
+    sp_ui_request_redraw(node->ui);
+}
 SpCursor sp_node_get_cursor(const SpNode *node) { return node ? node->cursor : SP_CURSOR_DEFAULT; }
 void sp_node_set_paint(SpNode *node, SpPaintFn fn, void *userdata) {
     if (!node) return;
     node->paint_fn = fn;
     node->paint_ud = userdata;
+    sp_ui_request_redraw(node->ui);
 }
 
 /* ---- state queries -------------------------------------------------------- */
@@ -395,6 +406,7 @@ void sp_node_set_grow(SpNode *node, float grow) {
 void sp_node_set_clip(SpNode *node, bool clip) {
     if (!node) return;
     node->layout.clip = clip;
+    sp__node_mark_dirty(node->ui);
 }
 
 /* ---- visual style overrides ----------------------------------------------- */
@@ -405,29 +417,37 @@ void sp_node_set_background(SpNode *node, SpColor color) {
     node->style.flags |= SP_STYLE_BG;
     node->style.bg_top = color;
     node->style.bg_bottom = color;
+    sp_ui_request_redraw(node->ui);
 }
 void sp_node_set_background_gradient(SpNode *node, SpColor top, SpColor bottom) {
     if (!node) return;
     node->style.flags |= SP_STYLE_BG | SP_STYLE_BG_GRADIENT;
     node->style.bg_top = top;
     node->style.bg_bottom = bottom;
+    sp_ui_request_redraw(node->ui);
 }
 void sp_node_clear_background(SpNode *node) {
-    if (node) node->style.flags &= ~(SP_STYLE_BG | SP_STYLE_BG_GRADIENT);
+    if (!node) return;
+    node->style.flags &= ~(SP_STYLE_BG | SP_STYLE_BG_GRADIENT);
+    sp_ui_request_redraw(node->ui);
 }
 void sp_node_set_border(SpNode *node, SpColor color, float width) {
     if (!node) return;
     node->style.flags |= SP_STYLE_BORDER;
     node->style.border_color = color;
     node->style.border_width = width;
+    sp_ui_request_redraw(node->ui);
 }
 void sp_node_clear_border(SpNode *node) {
-    if (node) node->style.flags &= ~SP_STYLE_BORDER;
+    if (!node) return;
+    node->style.flags &= ~SP_STYLE_BORDER;
+    sp_ui_request_redraw(node->ui);
 }
 void sp_node_set_radius(SpNode *node, float radius) {
     if (!node) return;
     node->style.flags |= SP_STYLE_RADIUS;
     node->style.radius = radius;
+    sp_ui_request_redraw(node->ui);
 }
 void sp_node_set_shadow(SpNode *node, SpColor color, float blur, float offset_x, float offset_y) {
     if (!node) return;
@@ -436,9 +456,12 @@ void sp_node_set_shadow(SpNode *node, SpColor color, float blur, float offset_x,
     node->style.shadow_blur = blur;
     node->style.shadow_dx = offset_x;
     node->style.shadow_dy = offset_y;
+    sp_ui_request_redraw(node->ui);
 }
 void sp_node_clear_shadow(SpNode *node) {
-    if (node) node->style.flags &= ~SP_STYLE_SHADOW;
+    if (!node) return;
+    node->style.flags &= ~SP_STYLE_SHADOW;
+    sp_ui_request_redraw(node->ui);
 }
 
 /* Exposed for widget code in other translation units */

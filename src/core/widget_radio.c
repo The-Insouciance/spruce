@@ -48,6 +48,7 @@ static void radio_deselect_scope(SpNode *scope, SpNode *except, bool recursive, 
         if (c->type == SP_NODE_RADIO) {
             if (c != except && c->data.radio.selected) {
                 c->data.radio.selected = false;
+                sp_ui_request_redraw(c->ui);
                 if (emit) radio_emit_toggled(c, false);
             }
             /* Radios only contain their internal label, nothing to recurse. */
@@ -61,6 +62,7 @@ static void radio_select_impl(SpNode *radio, bool emit) {
     if (!sp__node_alive(radio) || radio->type != SP_NODE_RADIO) return;
     if (radio->data.radio.selected) return;
     SpUi *ui = radio->ui;
+    sp_ui_request_redraw(ui);
     bool drain = emit && sp__begin_deferred_destroy(ui);
     SpNode *scope = radio_scope(radio);
     if (scope)
@@ -78,6 +80,7 @@ static void radio_deselect_impl(SpNode *radio, bool emit) {
     if (!sp__node_alive(radio) || radio->type != SP_NODE_RADIO) return;
     if (!radio->data.radio.selected) return;
     SpUi *ui = radio->ui;
+    sp_ui_request_redraw(ui);
     bool drain = emit && sp__begin_deferred_destroy(ui);
     SpNode *scope = radio_scope(radio);
     radio->data.radio.selected = false;
@@ -135,6 +138,7 @@ void sp_radio_set_selected_no_signal(SpNode *radio, bool selected) {
     if (selected) radio_select_impl(radio, false);
     else {
         radio->data.radio.selected = false;
+        sp_ui_request_redraw(radio->ui);
     }
 }
 
@@ -175,6 +179,7 @@ void sp_radio_group_clear_selection(SpNode *group) {
     bool drain = sp__begin_deferred_destroy(ui);
     SpNode *selected = radio_find_selected(group);
     bool changed = selected != NULL;
+    if (changed) sp_ui_request_redraw(ui);
     for (int guard = 0; selected && guard < (int)group->child_count + 1; guard++) {
         selected->data.radio.selected = false;
         radio_emit_toggled(selected, false);

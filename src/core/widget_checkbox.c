@@ -42,6 +42,7 @@ void sp_checkbox_set_checked(SpNode *checkbox, bool checked) {
     if (!checkbox || checkbox->type != SP_NODE_CHECKBOX) return;
     if (checkbox->data.checkbox.checked == checked) return;
     checkbox->data.checkbox.checked = checked;
+    sp_ui_request_redraw(checkbox->ui);
     SpSignalData d;
     memset(&d, 0, sizeof(d));
     d.b = checked;
@@ -51,6 +52,7 @@ void sp_checkbox_set_checked(SpNode *checkbox, bool checked) {
 void sp_checkbox_set_checked_no_signal(SpNode *checkbox, bool checked) {
     if (!checkbox || checkbox->type != SP_NODE_CHECKBOX) return;
     checkbox->data.checkbox.checked = checked;
+    sp_ui_request_redraw(checkbox->ui);
 }
 
 bool sp_checkbox_is_checked(const SpNode *checkbox) {
@@ -60,6 +62,7 @@ bool sp_checkbox_is_checked(const SpNode *checkbox) {
 static void checkbox_toggle(SpNode *n, SpUi *ui) {
     (void)ui;
     n->data.checkbox.checked = !n->data.checkbox.checked;
+    sp_ui_request_redraw(n->ui);
     SpSignalData d;
     memset(&d, 0, sizeof(d));
     d.b = n->data.checkbox.checked;

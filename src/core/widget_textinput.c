@@ -115,11 +115,13 @@ void sp_text_input_set_placeholder(SpNode *input, const char *placeholder) {
     if (!input || input->type != SP_NODE_TEXT_INPUT) return;
     free(input->data.input.placeholder);
     input->data.input.placeholder = sp__strdup(placeholder ? placeholder : "");
+    sp_ui_request_redraw(input->ui);
 }
 
 void sp_text_input_set_max_length(SpNode *input, uint32_t max_length) {
     if (!input || input->type != SP_NODE_TEXT_INPUT) return;
     input->data.input.max_length = max_length;
+    sp_ui_request_redraw(input->ui);
 }
 
 /* ---- interaction ---------------------------------------------------------- */
@@ -131,6 +133,7 @@ void sp__textinput_on_press(SpNode *n, SpUi *ui, float px) {
     n->data.input.caret = idx;
     n->data.input.dragging = true;
     n->data.input.caret_clock = 0.0;
+    sp_ui_request_redraw(n->ui);
 }
 
 void sp__textinput_on_drag(SpNode *n, SpUi *ui, float px, uint32_t mods) {
@@ -138,6 +141,7 @@ void sp__textinput_on_drag(SpNode *n, SpUi *ui, float px, uint32_t mods) {
     if (!n->data.input.dragging) return;
     n->data.input.caret = input_index_from_x(n, ui, px);
     n->data.input.caret_clock = 0.0;
+    sp_ui_request_redraw(n->ui);
 }
 
 bool sp__textinput_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton button) {
@@ -145,6 +149,7 @@ bool sp__textinput_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton bu
     (void)inside;
     if (button != SP_MOUSE_LEFT) return false;
     n->data.input.dragging = false;
+    sp_ui_request_redraw(n->ui);
     return false;
 }
 
@@ -205,10 +210,14 @@ void sp__textinput_on_text(SpNode *n, SpUi *ui, const char *utf8) {
         n->data.input.anchor = n->data.input.caret;
         n->data.input.caret_clock = 0.0;
     }
-    if (add_bytes > 0 || lo != hi) input_changed(n);
+    if (add_bytes > 0 || lo != hi) {
+        sp_ui_request_redraw(n->ui);
+        input_changed(n);
+    }
 }
 
 bool sp__textinput_on_key(SpNode *n, SpUi *ui, SpKey key, uint32_t mods) {
+    sp_ui_request_redraw(n->ui);
     bool shift = (mods & SP_MOD_SHIFT) != 0;
     bool ctrl = (mods & (SP_MOD_CTRL | SP_MOD_SUPER)) != 0;
     char *t = n->data.input.text;

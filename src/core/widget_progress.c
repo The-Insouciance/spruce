@@ -15,6 +15,7 @@ void sp_progress_set_value(SpNode *progress, double value) {
     if (value < 0.0) value = 0.0;
     if (value > 1.0) value = 1.0;
     progress->data.progress.value = value;
+    sp_ui_request_redraw(progress->ui);
 }
 
 double sp_progress_get_value(const SpNode *progress) {

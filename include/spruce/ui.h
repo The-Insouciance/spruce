@@ -23,7 +23,9 @@ SP_API void sp_ui_destroy(SpUi *ui);
 /* The root node (fills the window). Add your widgets under it. */
 SP_API SpNode *sp_ui_root(SpUi *ui);
 
-/* Mutable theme; takes effect on the next frame. */
+/* Mutable theme; takes effect on the next frame. If you modify the theme
+ * through sp_ui_theme() directly, call sp_ui_request_redraw() so on-demand
+ * apps schedule that frame (sp_ui_set_theme() does this automatically). */
 SP_API SpTheme *sp_ui_theme(SpUi *ui);
 SP_API void sp_ui_set_theme(SpUi *ui, const SpTheme *theme);
 
@@ -50,6 +52,18 @@ SP_API void sp_ui_set_pixel_scale(SpUi *ui, float pixel_scale);
  * `dt` is seconds since the previous frame. Returns the draw list. */
 SP_API const SpDrawList *sp_ui_frame(SpUi *ui, float width, float height, float dt);
 
+/* On-demand rendering: mark that another frame is needed. Any node/widget/
+ * theme/scale mutation, focus change or queued event already requests a
+ * frame automatically; call this after changing data read by a custom paint
+ * callback or the theme obtained via sp_ui_theme(). The request is consumed
+ * by the next sp_ui_frame(). */
+SP_API void sp_ui_request_redraw(SpUi *ui);
+
+/* True when state changed or a redraw was requested since the last
+ * sp_ui_frame(). Queued events and active animations are also covered by
+ * sp_ui_next_timeout_ms(). */
+SP_API bool sp_ui_needs_redraw(const SpUi *ui);
+
 /* Draw list / atlas produced by the last sp_ui_frame(). */
 SP_API const SpDrawList *sp_ui_draw_list(const SpUi *ui);
 SP_API const SpAtlas *sp_ui_atlas(const SpUi *ui);
@@ -59,7 +73,7 @@ SP_API const SpAtlas *sp_ui_atlas(const SpUi *ui);
 SP_API SpFrame sp_ui_get_frame(const SpUi *ui, float pixel_scale);
 
 /* Milliseconds until the UI next needs a frame even without input:
- *   0  -> queued input or continuous animation (render as soon as possible)
+ *   0  -> queued input, pending redraw or continuous animation (render soon)
  *  >0  -> e.g. caret blink timer
  *  -1  -> idle, no redraw needed until an event arrives */
 SP_API int sp_ui_next_timeout_ms(const SpUi *ui);

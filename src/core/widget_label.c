@@ -29,11 +29,13 @@ void sp_label_set_color(SpNode *label, SpColor color) {
     if (!label || label->type != SP_NODE_LABEL) return;
     label->data.label.color = color;
     label->data.label.color_set = true;
+    sp_ui_request_redraw(label->ui);
 }
 
 void sp_label_clear_color(SpNode *label) {
     if (!label || label->type != SP_NODE_LABEL) return;
     label->data.label.color_set = false;
+    sp_ui_request_redraw(label->ui);
 }
 
 void sp_label_set_font(SpNode *label, SpFont *font) {
@@ -45,6 +47,7 @@ void sp_label_set_font(SpNode *label, SpFont *font) {
 void sp_label_set_align(SpNode *label, SpTextAlign align) {
     if (!label || label->type != SP_NODE_LABEL) return;
     label->data.label.align = align;
+    sp_ui_request_redraw(label->ui);
 }
 
 void sp_label_set_wrap(SpNode *label, bool wrap) {

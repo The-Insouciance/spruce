@@ -30,6 +30,7 @@ static double slider_frac(const SpNode *n) {
 static void slider_commit(SpNode *n, double v) {
     if (v == n->data.slider.value) return;
     n->data.slider.value = v;
+    sp_ui_request_redraw(n->ui);
     SpSignalData d;
     memset(&d, 0, sizeof(d));
     d.f = v;
@@ -79,8 +80,10 @@ void sp_slider_set_range(SpNode *slider, double min, double max) {
         min = max;
         max = t;
     }
+    SpUi *ui = slider->ui;
     slider->data.slider.min = min;
     slider->data.slider.max = max;
+    sp_ui_request_redraw(ui);
     double v = slider_clamp(slider, slider->data.slider.value);
     slider_commit(slider, v);
 }
@@ -93,6 +96,7 @@ void sp_slider_set_value(SpNode *slider, double value) {
 void sp_slider_set_value_no_signal(SpNode *slider, double value) {
     if (!slider || slider->type != SP_NODE_SLIDER) return;
     slider->data.slider.value = slider_snap(slider, value);
+    sp_ui_request_redraw(slider->ui);
 }
 
 double sp_slider_get_value(const SpNode *slider) {
@@ -111,6 +115,7 @@ void sp_slider_set_step(SpNode *slider, double step) {
     if (!slider || slider->type != SP_NODE_SLIDER) return;
     slider->data.slider.step = step > 0.0 ? step : 0.0;
     slider->data.slider.value = slider_snap(slider, slider->data.slider.value);
+    sp_ui_request_redraw(slider->ui);
 }
 
 double sp_slider_get_step(const SpNode *slider) {

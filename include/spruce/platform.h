@@ -58,6 +58,14 @@ SP_API void sp_window_set_cursor(SpWindow *win, SpCursor cursor);
 
 SP_API void sp_window_set_title(SpWindow *win, const char *title);
 
+/* Request a minimum content size in logical units (0, 0 = unconstrained).
+ * Wayland: an xdg-toplevel request the compositor applies asynchronously
+ * (and may clamp); macOS: NSWindow.contentMinSize; Windows: WM_GETMINMAXINFO
+ * enforces it while the user resizes, and the setter also clamps the current
+ * size immediately. Small fixed-ish tools (calculators) use this to keep
+ * their layout intact when resized. */
+SP_API void sp_window_set_min_size(SpWindow *win, uint32_t min_width, uint32_t min_height);
+
 /* Window state requests. On Wayland these are xdg_toplevel requests: the
  * compositor applies them asynchronously (and may refuse); on macOS they
  * map to miniaturize/zoom/toggleFullScreen. */

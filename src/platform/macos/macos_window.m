@@ -487,6 +487,13 @@ void sp_window_set_title(SpWindow *win, const char *title) {
     nsw.title = [NSString stringWithUTF8String:title];
 }
 
+void sp_window_set_min_size(SpWindow *win, uint32_t min_width, uint32_t min_height) {
+    if (!win) return;
+    NSWindow *nsw = (__bridge NSWindow *)win->window;
+    /* contentMinSize is in points, i.e. logical units */
+    nsw.contentMinSize = NSMakeSize((CGFloat)min_width, (CGFloat)min_height);
+}
+
 void sp_window_iconify(SpWindow *win) {
     if (!win) return;
     NSWindow *nsw = (__bridge NSWindow *)win->window;

@@ -38,6 +38,7 @@ struct SpWindow {
     HWND hwnd;
     HINSTANCE hinst;
     uint32_t width, height; /* logical units */
+    uint32_t min_w, min_h;  /* minimum content size, logical units (0 = free) */
     float scale;            /* logical -> device pixels */
     bool should_close;
     bool focused;
@@ -286,6 +287,27 @@ static LRESULT CALLBACK spruce_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             }
         }
         return 0;
+
+    case WM_GETMINMAXINFO:
+        /* Enforce the logical minimum size (scaled to device pixels, plus
+         * the current non-client frame). The message also arrives during
+         * creation before GWLP_USERDATA is set: w == NULL then, so the
+         * defaults stand. mmi comes prefilled, so editing MinTrackSize and
+         * returning 0 keeps every other default. */
+        if (w && w->hwnd && (w->min_w > 0 || w->min_h > 0)) {
+            MINMAXINFO *mmi = (MINMAXINFO *)lp;
+            RECT cr, wr;
+            if (GetClientRect(w->hwnd, &cr) && GetWindowRect(w->hwnd, &wr)) {
+                int dx = (wr.right - wr.left) - (cr.right - cr.left);
+                int dy = (wr.bottom - wr.top) - (cr.bottom - cr.top);
+                int min_px_w = (int)(w->min_w * w->scale + 0.5f) + dx;
+                int min_px_h = (int)(w->min_h * w->scale + 0.5f) + dy;
+                if (min_px_w > mmi->ptMinTrackSize.x) mmi->ptMinTrackSize.x = min_px_w;
+                if (min_px_h > mmi->ptMinTrackSize.y) mmi->ptMinTrackSize.y = min_px_h;
+            }
+            return 0;
+        }
+        break;
 
     case WM_DPICHANGED:
         if (w) {
@@ -592,6 +614,27 @@ void sp_window_set_title(SpWindow *win, const char *title) {
     if (!wtitle) return;
     SetWindowTextW(win->hwnd, wtitle);
     free(wtitle);
+}
+
+void sp_window_set_min_size(SpWindow *win, uint32_t min_width, uint32_t min_height) {
+    if (!win || !win->hwnd) return;
+    win->min_w = min_width;
+    win->min_h = min_height;
+    /* clamp the current window size right away (WM_GETMINMAXINFO only
+     * constrains future interactive resizes) */
+    RECT cr, wr;
+    if (min_width == 0 && min_height == 0) return;
+    if (GetClientRect(win->hwnd, &cr) && GetWindowRect(win->hwnd, &wr)) {
+        int dx = (wr.right - wr.left) - (cr.right - cr.left);
+        int dy = (wr.bottom - wr.top) - (cr.bottom - cr.top);
+        int min_px_w = (int)(min_width * win->scale + 0.5f) + dx;
+        int min_px_h = (int)(min_height * win->scale + 0.5f) + dy;
+        int wd = wr.right - wr.left, ht = wr.bottom - wr.top;
+        if (wd < min_px_w || ht < min_px_h)
+            SetWindowPos(win->hwnd, NULL, 0, 0, wd < min_px_w ? min_px_w : wd,
+                         ht < min_px_h ? min_px_h : ht,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
 }
 
 void sp_window_iconify(SpWindow *win) {

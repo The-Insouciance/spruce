@@ -1256,6 +1256,12 @@ void sp_window_set_title(SpWindow *win, const char *title) {
     if (win->display) wl_display_flush(win->display);
 }
 
+void sp_window_set_min_size(SpWindow *win, uint32_t min_width, uint32_t min_height) {
+    if (!win || !win->toplevel) return;
+    xdg_toplevel_set_min_size(win->toplevel, (int32_t)min_width, (int32_t)min_height);
+    if (win->display) wl_display_flush(win->display);
+}
+
 void sp_window_iconify(SpWindow *win) {
     if (!win || !win->toplevel) return;
     xdg_toplevel_set_minimized(win->toplevel);

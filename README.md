@@ -53,8 +53,8 @@ assets/fonts/       Embedded font subsets + OFL license texts
 tools/              embed_fonts.py, embed_shaders.py, compare_frames.py,
                     vulkan-1.def, mingw-w64-toolchain.cmake
 tests/              Core, native macOS runtime, and render-parity tests (CTest)
-examples/           demo.c and widgets_demo.c (windowed demos), golden_dump.c
-                    (parity golden)
+examples/           demo.c, widgets_demo.c and calculator.c (windowed demos),
+                    golden_dump.c (parity golden)
 ```
 
 ## Building
@@ -86,10 +86,10 @@ A core test executable (`spruce_tests`, ~900 checks over API/layout/widgets/
 draw/on-demand redraw) is built by default and wired into CTest.
 
 When a renderer and platform backend are available, the `spruce_app`
-convenience layer (see `include/spruce/app.h`) and two windowed demos built
-on it are added: `spruce_demo` (general overview) and `spruce_widgets_demo`
+convenience layer (see `include/spruce/app.h`) and three windowed demos built
+on it are added: `spruce_demo` (general overview), `spruce_widgets_demo`
 (radio groups, switches, search bars, square/circular color pickers and
-spinner).
+spinner) and `spruce_calculator` (a simple calculator with keyboard support).
 
 Requires CMake ≥ 3.16, a C11 compiler, Python 3 (only to embed fonts/shaders at
 build time) and libm. Linux needs the Wayland/xkbcommon dev packages; macOS

@@ -49,6 +49,17 @@ typedef enum SpKey {
     SP_KEY_SUPER,
     SP_KEY_F1, SP_KEY_F2, SP_KEY_F3, SP_KEY_F4, SP_KEY_F5, SP_KEY_F6,
     SP_KEY_F7, SP_KEY_F8, SP_KEY_F9, SP_KEY_F10, SP_KEY_F11, SP_KEY_F12,
+    /* Numeric keypad (distinct from the number row so apps can treat them
+     * differently; text events still carry the typed digit/separator). */
+    SP_KEY_NUM_LOCK,
+    SP_KEY_KP_0, SP_KEY_KP_1, SP_KEY_KP_2, SP_KEY_KP_3, SP_KEY_KP_4,
+    SP_KEY_KP_5, SP_KEY_KP_6, SP_KEY_KP_7, SP_KEY_KP_8, SP_KEY_KP_9,
+    SP_KEY_KP_ADD,
+    SP_KEY_KP_SUBTRACT,
+    SP_KEY_KP_MULTIPLY,
+    SP_KEY_KP_DIVIDE,
+    SP_KEY_KP_DECIMAL,
+    SP_KEY_KP_ENTER,
     SP_KEY_COUNT
 } SpKey;
 

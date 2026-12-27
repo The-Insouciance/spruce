@@ -40,6 +40,17 @@ SP_API void sp_ui_handle_event(SpUi *ui, const SpEvent *event);
 SP_API void sp_ui_set_event_listener(SpUi *ui, void (*fn)(const SpEvent *ev, void *ud),
                                      void *ud);
 
+/* Consumable global shortcut hook. Unlike the observe-only event listener,
+ * this runs when the queued event is processed, BEFORE normal focus
+ * dispatch: a focused button never sees keys the hook reports as handled,
+ * so Enter can globally trigger "=" without fighting the button's own
+ * Enter handling. Return true to consume the event (no widget, focus or
+ * Tab-navigation processing happens for it), false to pass it on.
+ * May be called with NULL to remove the hook. Handlers run inside the
+ * frame; node mutations there are safe (destruction is deferred). */
+typedef bool (*SpShortcutFn)(const SpEvent *ev, void *ud);
+SP_API void sp_ui_set_shortcut_hook(SpUi *ui, SpShortcutFn fn, void *ud);
+
 /* Device pixels per logical unit used to rasterize text glyphs (pass the
  * window's content scale, e.g. sp_window_get_content_scale()). Call it before
  * sp_ui_frame() whenever the scale may have changed: layout stays in logical

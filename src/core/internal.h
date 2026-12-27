@@ -123,6 +123,7 @@ struct SpNode {
     SpMouseFilter mouse_filter;
     bool focusable;
     bool focusable_set;
+    bool focus_on_click;
     SpCursor cursor;
     SpPaintFn paint_fn;
     void *paint_ud;
@@ -244,6 +245,11 @@ struct SpUi {
     /* observer for raw platform events (set via sp_ui_set_event_listener) */
     void (*event_listener)(const SpEvent *ev, void *ud);
     void *event_listener_ud;
+
+    /* consumable shortcut hook (set via sp_ui_set_shortcut_hook); runs when
+     * a queued event is processed, before focus dispatch */
+    bool (*shortcut_fn)(const SpEvent *ev, void *ud);
+    void *shortcut_ud;
 
     /* live input state */
     SpVec2 pointer;

@@ -83,6 +83,12 @@ void sp_ui_set_event_listener(SpUi *ui, void (*fn)(const SpEvent *ev, void *ud),
     ui->event_listener_ud = ud;
 }
 
+void sp_ui_set_shortcut_hook(SpUi *ui, bool (*fn)(const SpEvent *ev, void *ud), void *ud) {
+    if (!ui) return;
+    ui->shortcut_fn = fn;
+    ui->shortcut_ud = ud;
+}
+
 void sp_ui_set_pixel_scale(SpUi *ui, float pixel_scale) {
     if (!ui) return;
     if (!(pixel_scale > 0.0f)) pixel_scale = 1.0f;
@@ -298,8 +304,10 @@ static void handle_pointer_down(SpUi *ui, SpMouseButton button, float x, float y
         return;
     }
 
-    if (target->focusable) sp__ui_set_focus(ui, target);
-    else sp__ui_set_focus(ui, NULL);
+    if (target->focusable && target->focus_on_click) sp__ui_set_focus(ui, target);
+    else if (!target->focusable) sp__ui_set_focus(ui, NULL);
+    /* focusable but click-focus disabled: leave keyboard focus where it is
+     * (standard desktop behavior for toolbar-style buttons) */
     if (!sp__node_alive(target)) return;
 
     if (button == SP_MOUSE_LEFT) {
@@ -390,6 +398,8 @@ static void handle_key_down(SpUi *ui, const SpEvent *ev) {
 }
 
 static void process_event(SpUi *ui, const SpEvent *ev) {
+    /* consumable app-level shortcuts run before any widget/focus dispatch */
+    if (ui->shortcut_fn && ui->shortcut_fn(ev, ui->shortcut_ud)) return;
     switch (ev->type) {
     case SP_EVENT_FOCUS:
         ui->window_focused = ev->focus.focused;

@@ -96,6 +96,11 @@ SP_API void sp_node_set_mouse_filter(SpNode *node, SpMouseFilter filter);
 SP_API SpMouseFilter sp_node_get_mouse_filter(const SpNode *node);
 SP_API void sp_node_set_focusable(SpNode *node, bool focusable);
 SP_API bool sp_node_is_focusable(const SpNode *node);
+/* Whether clicking the node with the pointer moves keyboard focus to it
+ * (standard desktop behavior lets buttons be Tab-reachable without stealing
+ * focus from a text field when clicked). Default: true. */
+SP_API void sp_node_set_focus_on_click(SpNode *node, bool focus_on_click);
+SP_API bool sp_node_get_focus_on_click(const SpNode *node);
 SP_API void sp_node_set_cursor(SpNode *node, SpCursor cursor);
 SP_API SpCursor sp_node_get_cursor(const SpNode *node);
 SP_API void sp_node_set_paint(SpNode *node, SpPaintFn fn, void *userdata);

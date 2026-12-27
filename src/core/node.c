@@ -12,6 +12,7 @@ SpNode *sp__node_alloc(SpUi *ui, SpNodeType type, SpNode *parent) {
     n->visible = true;
     n->enabled = true;
     n->mouse_filter = SP_MOUSE_PASS;
+    n->focus_on_click = true;
     n->cursor = SP_CURSOR_DEFAULT;
 
     n->layout.width = sp_auto();
@@ -314,6 +315,15 @@ void sp_node_set_focusable(SpNode *node, bool focusable) {
         sp__ui_request_focus(node->ui, NULL);
 }
 bool sp_node_is_focusable(const SpNode *node) { return node ? node->focusable : false; }
+
+void sp_node_set_focus_on_click(SpNode *node, bool focus_on_click) {
+    if (!node || node->focus_on_click == focus_on_click) return;
+    node->focus_on_click = focus_on_click;
+    sp_ui_request_redraw(node->ui);
+}
+bool sp_node_get_focus_on_click(const SpNode *node) {
+    return node ? node->focus_on_click : true;
+}
 
 void sp_node_set_cursor(SpNode *node, SpCursor cursor) {
     if (!node) return;

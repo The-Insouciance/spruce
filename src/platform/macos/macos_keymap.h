@@ -1,9 +1,10 @@
 /* Spruce - macOS virtual keycode -> SpKey translation table
  *
  * macOS virtual keycodes are hardware-ish positions (kbd-layout independent).
- * Codes not present in SpKey (Insert, F13+, keypad operators, non-US keys)
- * map to SP_KEY_UNKNOWN. This file is included once from macos_window.m;
- * it is not a public header. */
+ * Codes not present in SpKey (Insert, F13+, non-US keys) map to
+ * SP_KEY_UNKNOWN. Keypad digits/operators map to the dedicated SP_KEY_KP_*
+ * codes. This file is included once from macos_window.m; it is not a public
+ * header. */
 #ifndef SPRUCE_MACOS_KEYMAP_H
 #define SPRUCE_MACOS_KEYMAP_H
 
@@ -82,19 +83,26 @@ extern "C" {
 #define kVK_F18 0x4A
 #define kVK_F19 0x4C
 #define kVK_F20 0x5A
-#define kVK_ANSI_Keypad5 0x59
-#define kVK_ANSI_Keypad4 0x58
-#define kVK_ANSI_Keypad6 0x5B
-#define kVK_ANSI_KeypadSeparator 0x5C
-#define kVK_ANSI_KeypadEnter 0x4C /* note: same as F19 on some layouts; keypad enter */
+/* Numeric keypad (Apple HIToolbox/Events.h values; KeypadSeparator does not
+ * exist in Events.h - the decimal key is KeypadDecimal). */
+#define kVK_ANSI_Keypad0 0x52
 #define kVK_ANSI_Keypad1 0x53
 #define kVK_ANSI_Keypad2 0x54
 #define kVK_ANSI_Keypad3 0x55
-#define kVK_ANSI_Keypad0 0x52
-#define kVK_ANSI_KeypadPlus 0x45
-#define kVK_ANSI_KeypadMinus 0x4E
+#define kVK_ANSI_Keypad4 0x56
+#define kVK_ANSI_Keypad5 0x57
+#define kVK_ANSI_Keypad6 0x58
+#define kVK_ANSI_Keypad7 0x59
+#define kVK_ANSI_Keypad8 0x5B
+#define kVK_ANSI_Keypad9 0x5C
+#define kVK_ANSI_KeypadDecimal 0x41
 #define kVK_ANSI_KeypadMultiply 0x43
+#define kVK_ANSI_KeypadPlus 0x45
+#define kVK_ANSI_KeypadClear 0x47 /* Num Lock / clear */
 #define kVK_ANSI_KeypadDivide 0x4B
+#define kVK_ANSI_KeypadEnter 0x4C /* keypad enter */
+#define kVK_ANSI_KeypadMinus 0x4E
+#define kVK_ANSI_KeypadEquals 0x51
 #define kVK_F5 0x60
 #define kVK_F6 0x61
 #define kVK_F7 0x62
@@ -163,7 +171,23 @@ static SpKey sp_macos_key(unsigned short code) {
     case kVK_ANSI_9: return SP_KEY_9;
     case kVK_Escape: return SP_KEY_ESCAPE;
     case kVK_Return: return SP_KEY_ENTER;
-    case kVK_ANSI_KeypadEnter: return SP_KEY_ENTER;
+    case kVK_ANSI_KeypadEnter: return SP_KEY_KP_ENTER;
+    case kVK_ANSI_KeypadClear: return SP_KEY_NUM_LOCK;
+    case kVK_ANSI_Keypad0: return SP_KEY_KP_0;
+    case kVK_ANSI_Keypad1: return SP_KEY_KP_1;
+    case kVK_ANSI_Keypad2: return SP_KEY_KP_2;
+    case kVK_ANSI_Keypad3: return SP_KEY_KP_3;
+    case kVK_ANSI_Keypad4: return SP_KEY_KP_4;
+    case kVK_ANSI_Keypad5: return SP_KEY_KP_5;
+    case kVK_ANSI_Keypad6: return SP_KEY_KP_6;
+    case kVK_ANSI_Keypad7: return SP_KEY_KP_7;
+    case kVK_ANSI_Keypad8: return SP_KEY_KP_8;
+    case kVK_ANSI_Keypad9: return SP_KEY_KP_9;
+    case kVK_ANSI_KeypadPlus: return SP_KEY_KP_ADD;
+    case kVK_ANSI_KeypadMinus: return SP_KEY_KP_SUBTRACT;
+    case kVK_ANSI_KeypadMultiply: return SP_KEY_KP_MULTIPLY;
+    case kVK_ANSI_KeypadDivide: return SP_KEY_KP_DIVIDE;
+    case kVK_ANSI_KeypadDecimal: return SP_KEY_KP_DECIMAL;
     case kVK_Tab: return SP_KEY_TAB;
     case kVK_Delete: return SP_KEY_BACKSPACE;
     case kVK_ForwardDelete: return SP_KEY_DELETE;

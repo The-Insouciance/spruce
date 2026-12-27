@@ -808,13 +808,14 @@ static void test_fonts(void) {
 
 typedef struct ClickCtx {
     int clicked, pressed, down, up, toggled, drag_start, drag_end, value_changes;
-    int enter, exit_;
+    int enter, exit_, keys;
     SpNode *click_destroy_target;
     bool destroy_on_press;
     SpPointerInfo last_pointer;
     SpVec2 last_vec;
     double last_value;
     bool last_bool;
+    SpKey last_key;
 } ClickCtx;
 
 static void on_clicked_sig(const SpSignal *s, void *ud) {
@@ -849,6 +850,11 @@ static void on_toggled_sig(const SpSignal *s, void *ud) {
     ClickCtx *c = (ClickCtx *)ud;
     c->toggled++;
     c->last_bool = s->data.b;
+}
+static void on_key_down_sig(const SpSignal *s, void *ud) {
+    ClickCtx *c = (ClickCtx *)ud;
+    c->keys++;
+    c->last_key = s->data.key.key;
 }
 static void on_value_sig(const SpSignal *s, void *ud) {
     ClickCtx *c = (ClickCtx *)ud;
@@ -1001,6 +1007,115 @@ static void test_button_keyboard_and_focus_tab(void) {
     push_button(ui, SP_EVENT_POINTER_UP, SP_MOUSE_LEFT, br.x + 5, br.y + 5);
     sp_ui_frame(ui, 400, 300, 0);
 
+    sp_ui_destroy(ui);
+}
+
+static bool shortcut_consume_enter_and_digits(const SpEvent *ev, void *ud) {
+    uint32_t *hits = (uint32_t *)ud;
+    if (ev->type == SP_EVENT_KEY_DOWN &&
+        (ev->key.code == SP_KEY_ENTER || ev->key.code == SP_KEY_KP_7)) {
+        (*hits)++;
+        return true; /* consumed: never reaches the focused widget */
+    }
+    return false;
+}
+
+static void test_shortcut_hook(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *btn = sp_button_create(sp_ui_root(ui), "btn");
+    sp_ui_frame(ui, 400, 300, 0);
+
+    uint32_t hits = 0;
+    ClickCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    sp_signal_connect(btn, SP_SIGNAL_PRESSED, on_pressed_sig, &ctx, NULL);
+
+    /* hook consumes Enter before the focused button's own handling */
+    sp_ui_set_shortcut_hook(ui, shortcut_consume_enter_and_digits, &hits);
+    sp_node_grab_focus(btn);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(sp_node_has_focus(btn));
+    push_key(ui, SP_KEY_ENTER, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(hits == 1);
+    CHECK(ctx.pressed == 0); /* button did not activate */
+    CHECK(sp_node_has_focus(btn)); /* focus dispatch skipped entirely */
+
+    /* non-consumed keys still reach the focused button */
+    push_key(ui, SP_KEY_SPACE, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(ctx.pressed == 1);
+    CHECK(hits == 1);
+
+    /* removing the hook restores normal dispatch */
+    sp_ui_set_shortcut_hook(ui, NULL, NULL);
+    push_key(ui, SP_KEY_ENTER, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(hits == 1);
+    CHECK(ctx.pressed == 2); /* button handled Enter itself */
+    sp_ui_destroy(ui);
+}
+
+static void test_focus_on_click(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *input = sp_text_input_create(sp_ui_root(ui), "field");
+    SpNode *btn = sp_button_create(sp_ui_root(ui), "toolbar");
+    sp_ui_frame(ui, 400, 300, 0);
+
+    SpRect ir = sp_node_get_rect(input);
+    push_move(ui, ir.x + 5, ir.y + 5);
+    push_button(ui, SP_EVENT_POINTER_DOWN, SP_MOUSE_LEFT, ir.x + 5, ir.y + 5);
+    push_button(ui, SP_EVENT_POINTER_UP, SP_MOUSE_LEFT, ir.x + 5, ir.y + 5);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(sp_node_has_focus(input)); /* click-focus on by default */
+
+    /* button with focus_on_click = false leaves focus on the text field */
+    CHECK(sp_node_get_focus_on_click(btn));
+    sp_node_set_focus_on_click(btn, false);
+    CHECK(!sp_node_get_focus_on_click(btn));
+    SpRect br = sp_node_get_rect(btn);
+    push_button(ui, SP_EVENT_POINTER_DOWN, SP_MOUSE_LEFT, br.x + 5, br.y + 5);
+    push_button(ui, SP_EVENT_POINTER_UP, SP_MOUSE_LEFT, br.x + 5, br.y + 5);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(sp_node_has_focus(input)); /* focus untouched */
+    CHECK(!sp_node_has_focus(btn));
+
+    /* default remains true for new nodes */
+    SpNode *other = sp_button_create(sp_ui_root(ui), "other");
+    CHECK(sp_node_get_focus_on_click(other));
+    sp_ui_destroy(ui);
+}
+
+static void test_numpad_keys(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *btn = sp_button_create(sp_ui_root(ui), "btn");
+    sp_ui_frame(ui, 400, 300, 0);
+    sp_node_grab_focus(btn);
+    sp_ui_frame(ui, 400, 300, 0);
+
+    /* KP codes exist and dispatch through the focus path like other keys */
+    ClickCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    sp_signal_connect(btn, SP_SIGNAL_KEY_DOWN, on_key_down_sig, &ctx, NULL);
+    push_key(ui, SP_KEY_KP_7, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(ctx.last_key == SP_KEY_KP_7);
+    push_key(ui, SP_KEY_KP_ADD, 0);
+    push_key(ui, SP_KEY_KP_ENTER, 0);
+    push_key(ui, SP_KEY_KP_DECIMAL, 0);
+    push_key(ui, SP_KEY_NUM_LOCK, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(ctx.last_key == SP_KEY_NUM_LOCK);
+    /* keypad Enter does not activate a plain button (only ENTER/SPACE do) */
+    ClickCtx act;
+    memset(&act, 0, sizeof(act));
+    sp_signal_connect(btn, SP_SIGNAL_PRESSED, on_pressed_sig, &act, NULL);
+    push_key(ui, SP_KEY_KP_ENTER, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(act.pressed == 0);
+    push_key(ui, SP_KEY_ENTER, 0);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK(act.pressed == 1);
     sp_ui_destroy(ui);
 }
 
@@ -2788,6 +2903,9 @@ int main(void) {
     RUN(test_fonts);
     RUN(test_button_click_and_hover);
     RUN(test_button_keyboard_and_focus_tab);
+    RUN(test_shortcut_hook);
+    RUN(test_focus_on_click);
+    RUN(test_numpad_keys);
     RUN(test_button_variants_toggle_and_setters);
     RUN(test_checkbox);
     RUN(test_radio_buttons);

@@ -538,11 +538,18 @@ static SpKey map_keysym(xkb_keysym_t sym) {
     if (sym >= XKB_KEY_A && sym <= XKB_KEY_Z) return (SpKey)(SP_KEY_A + (sym - XKB_KEY_A));
     if (sym >= XKB_KEY_0 && sym <= XKB_KEY_9) return (SpKey)(SP_KEY_0 + (sym - XKB_KEY_0));
     if (sym >= XKB_KEY_KP_0 && sym <= XKB_KEY_KP_9)
-        return (SpKey)(SP_KEY_0 + (sym - XKB_KEY_KP_0));
+        return (SpKey)(SP_KEY_KP_0 + (sym - XKB_KEY_KP_0));
     switch (sym) {
     case XKB_KEY_Escape: return SP_KEY_ESCAPE;
-    case XKB_KEY_Return:
-    case XKB_KEY_KP_Enter: return SP_KEY_ENTER;
+    case XKB_KEY_Return: return SP_KEY_ENTER;
+    case XKB_KEY_KP_Enter: return SP_KEY_KP_ENTER;
+    case XKB_KEY_Num_Lock: return SP_KEY_NUM_LOCK;
+    case XKB_KEY_KP_Add: return SP_KEY_KP_ADD;
+    case XKB_KEY_KP_Subtract: return SP_KEY_KP_SUBTRACT;
+    case XKB_KEY_KP_Multiply: return SP_KEY_KP_MULTIPLY;
+    case XKB_KEY_KP_Divide: return SP_KEY_KP_DIVIDE;
+    case XKB_KEY_KP_Decimal:
+    case XKB_KEY_KP_Separator: return SP_KEY_KP_DECIMAL;
     case XKB_KEY_Tab:
     case XKB_KEY_ISO_Left_Tab: return SP_KEY_TAB;
     case XKB_KEY_BackSpace: return SP_KEY_BACKSPACE;
@@ -568,8 +575,7 @@ static SpKey map_keysym(xkb_keysym_t sym) {
     case XKB_KEY_KP_Prior: return SP_KEY_PAGE_UP;
     case XKB_KEY_Next:
     case XKB_KEY_KP_Next: return SP_KEY_PAGE_DOWN;
-    case XKB_KEY_minus:
-    case XKB_KEY_KP_Subtract: return SP_KEY_MINUS;
+    case XKB_KEY_minus: return SP_KEY_MINUS;
     case XKB_KEY_equal:
     case XKB_KEY_KP_Equal: return SP_KEY_EQUAL;
     case XKB_KEY_bracketleft: return SP_KEY_LEFT_BRACKET;
@@ -578,12 +584,9 @@ static SpKey map_keysym(xkb_keysym_t sym) {
     case XKB_KEY_semicolon: return SP_KEY_SEMICOLON;
     case XKB_KEY_apostrophe: return SP_KEY_APOSTROPHE;
     case XKB_KEY_grave: return SP_KEY_GRAVE;
-    case XKB_KEY_comma:
-    case XKB_KEY_KP_Separator: return SP_KEY_COMMA;
-    case XKB_KEY_period:
-    case XKB_KEY_KP_Decimal: return SP_KEY_PERIOD;
-    case XKB_KEY_slash:
-    case XKB_KEY_KP_Divide: return SP_KEY_SLASH;
+    case XKB_KEY_comma: return SP_KEY_COMMA;
+    case XKB_KEY_period: return SP_KEY_PERIOD;
+    case XKB_KEY_slash: return SP_KEY_SLASH;
     case XKB_KEY_Shift_L:
     case XKB_KEY_Shift_R: return SP_KEY_SHIFT;
     case XKB_KEY_Control_L:

@@ -75,6 +75,25 @@ static SpKey sp_win32_key(WPARAM vk) {
     case VK_OEM_COMMA: return SP_KEY_COMMA;
     case VK_OEM_PERIOD: return SP_KEY_PERIOD;
     case VK_OEM_2: return SP_KEY_SLASH;
+    /* numeric keypad (distinct codes; VK_RETURN with the extended-key flag
+     * would need lParam, so keypad Enter reports SP_KEY_ENTER) */
+    case VK_NUMPAD0: return SP_KEY_KP_0;
+    case VK_NUMPAD1: return SP_KEY_KP_1;
+    case VK_NUMPAD2: return SP_KEY_KP_2;
+    case VK_NUMPAD3: return SP_KEY_KP_3;
+    case VK_NUMPAD4: return SP_KEY_KP_4;
+    case VK_NUMPAD5: return SP_KEY_KP_5;
+    case VK_NUMPAD6: return SP_KEY_KP_6;
+    case VK_NUMPAD7: return SP_KEY_KP_7;
+    case VK_NUMPAD8: return SP_KEY_KP_8;
+    case VK_NUMPAD9: return SP_KEY_KP_9;
+    case VK_ADD: return SP_KEY_KP_ADD;
+    case VK_SUBTRACT: return SP_KEY_KP_SUBTRACT;
+    case VK_MULTIPLY: return SP_KEY_KP_MULTIPLY;
+    case VK_DIVIDE: return SP_KEY_KP_DIVIDE;
+    case VK_DECIMAL:
+    case VK_SEPARATOR: return SP_KEY_KP_DECIMAL;
+    case VK_NUMLOCK: return SP_KEY_NUM_LOCK;
     case VK_SHIFT:
     case VK_LSHIFT:
     case VK_RSHIFT: return SP_KEY_SHIFT;

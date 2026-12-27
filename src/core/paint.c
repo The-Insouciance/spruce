@@ -93,6 +93,9 @@ void sp__paint_widget_bg(SpNode *n, SpPainter *p, SpUi *ui) {
         sp__paint_styled_rect(n, p, n->rect, 0.0f, false, th->surface, th->surface,
                               false, th->border, 0.0f);
         break;
+    case SP_NODE_HEADER:
+        sp__header_paint(n, p, ui);
+        break;
     default:
         break;
     }

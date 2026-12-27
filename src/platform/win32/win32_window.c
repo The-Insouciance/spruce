@@ -56,6 +56,10 @@ struct SpWindow {
     DWORD saved_style;
     WINDOWPLACEMENT saved_placement;
     bool has_saved_placement;
+
+    /* client-drawn chrome (custom header bar) */
+    bool custom_deco;
+    char *title; /* UTF-8 cache for sp_window_get_title */
 };
 
 /* ---- event helpers --------------------------------------------------------- */
@@ -136,6 +140,14 @@ static WCHAR *utf8_to_utf16(const char *s) {
     if (!out) return NULL;
     MultiByteToWideChar(CP_UTF8, 0, s ? s : "", -1, out, n);
     return out;
+}
+
+static char *sp__w32_strdup(const char *s) {
+    if (!s) return NULL;
+    size_t n = strlen(s) + 1;
+    char *copy = (char *)malloc(n);
+    if (copy) memcpy(copy, s, n);
+    return copy;
 }
 
 static void feed_text_utf16(SpWindow *w, const WCHAR *u16, int n16) {
@@ -258,6 +270,34 @@ static void apply_fullscreen(SpWindow *w, bool fullscreen) {
     }
 }
 
+/* ---- client-drawn chrome (custom header bar) ----------------------------------- */
+
+static void apply_custom_decorations(SpWindow *w, bool custom) {
+    if (!w->hwnd || w->custom_deco == custom) return;
+    w->custom_deco = custom;
+
+    /* preserve the client area across the style change */
+    RECT cr;
+    GetClientRect(w->hwnd, &cr);
+    LONG client_w = cr.right - cr.left;
+    LONG client_h = cr.bottom - cr.top;
+
+    /* WS_POPUP drops caption and resize borders; WS_MINIMIZEBOX/WS_MAXIMIZEBOX
+     * keep a maximized borderless window inside the work area */
+    DWORD style = custom ? (DWORD)(WS_POPUP | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)
+                         : (DWORD)WS_OVERLAPPEDWINDOW;
+    SetWindowLongPtrW(w->hwnd, GWL_STYLE, (LONG_PTR)style);
+
+    RECT rc;
+    rc.left = 0;
+    rc.top = 0;
+    rc.right = client_w;
+    rc.bottom = client_h;
+    AdjustWindowRectEx(&rc, style, FALSE, (DWORD)GetWindowLongPtrW(w->hwnd, GWL_EXSTYLE));
+    SetWindowPos(w->hwnd, NULL, 0, 0, (int)(rc.right - rc.left), (int)(rc.bottom - rc.top),
+                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
 /* ---- window procedure --------------------------------------------------------- */
 
 static LRESULT CALLBACK spruce_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -268,6 +308,33 @@ static LRESULT CALLBACK spruce_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         CREATESTRUCTW *cs = (CREATESTRUCTW *)lp;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)cs->lpCreateParams);
         break;
+    }
+
+    case WM_NCHITTEST: {
+        /* Borderless windows get manual resize zones; dragging itself is
+         * started by the header bar via sp_window_begin_move (HTCAPTION). */
+        if (w && w->custom_deco && !w->fullscreen && !IsZoomed(w->hwnd)) {
+            POINT pt;
+            pt.x = (short)LOWORD(lp); /* screen coordinates */
+            pt.y = (short)HIWORD(lp);
+            RECT wr;
+            if (GetWindowRect(w->hwnd, &wr)) {
+                int margin = GetSystemMetrics(SM_CXFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER);
+                long rx = pt.x - wr.left, ry = pt.y - wr.top;
+                long wpx = wr.right - wr.left, hpx = wr.bottom - wr.top;
+                bool left = rx < margin, right = rx >= wpx - margin;
+                bool top = ry < margin, bottom = ry >= hpx - margin;
+                if (top && left) return HTTOPLEFT;
+                if (top && right) return HTTOPRIGHT;
+                if (bottom && left) return HTBOTTOMLEFT;
+                if (bottom && right) return HTBOTTOMRIGHT;
+                if (left) return HTLEFT;
+                if (right) return HTRIGHT;
+                if (top) return HTTOP;
+                if (bottom) return HTBOTTOM;
+            }
+        }
+        break; /* DefWindowProc */
     }
 
     case WM_CLOSE:
@@ -551,6 +618,7 @@ SpWindow *sp_window_create(const char *title, uint32_t width, uint32_t height) {
                  SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     w->width = width;
     w->height = height;
+    w->title = sp__w32_strdup(title ? title : "Spruce");
 
     ShowWindow(w->hwnd, SW_SHOW);
     return w;
@@ -559,6 +627,7 @@ SpWindow *sp_window_create(const char *title, uint32_t width, uint32_t height) {
 void sp_window_destroy(SpWindow *w) {
     if (!w) return;
     if (w->hwnd) DestroyWindow(w->hwnd);
+    free(w->title);
     free(w);
 }
 
@@ -614,6 +683,8 @@ void sp_window_set_title(SpWindow *win, const char *title) {
     if (!wtitle) return;
     SetWindowTextW(win->hwnd, wtitle);
     free(wtitle);
+    free(win->title);
+    win->title = sp__w32_strdup(title);
 }
 
 void sp_window_set_min_size(SpWindow *win, uint32_t min_width, uint32_t min_height) {
@@ -654,6 +725,50 @@ void sp_window_set_maximized(SpWindow *win, bool maximized) {
 void sp_window_set_fullscreen(SpWindow *win, bool fullscreen) {
     if (!win || !win->hwnd) return;
     apply_fullscreen(win, fullscreen);
+}
+
+bool sp_window_is_maximized(const SpWindow *win) {
+    return win && win->hwnd && !win->fullscreen ? IsZoomed(win->hwnd) != FALSE : false;
+}
+
+const char *sp_window_get_title(const SpWindow *win) {
+    return win ? win->title : NULL;
+}
+
+void sp_window_set_custom_decorations(SpWindow *win, bool custom) {
+    if (!win) return;
+    apply_custom_decorations(win, custom);
+}
+
+bool sp_window_get_custom_decorations(const SpWindow *win) {
+    return win ? win->custom_deco : false;
+}
+
+void sp_window_begin_move(SpWindow *win) {
+    if (!win || !win->hwnd) return;
+    /* enter the system move loop as if the user grabbed the caption; only
+     * meaningful while the left button is held (header-bar drag) */
+    if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return;
+    POINT pt;
+    GetCursorPos(&pt);
+    PostMessageW(win->hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(pt.x, pt.y));
+}
+
+/* ---- window-op table for header bars (sp_ui_set_window) ------------------------ */
+
+static const SpWindowOps sp__w32_window_ops = {
+    .begin_move = sp_window_begin_move,
+    .is_maximized = sp_window_is_maximized,
+    .set_maximized = sp_window_set_maximized,
+    .request_close = sp_window_request_close,
+    .iconify = sp_window_iconify,
+    .get_title = sp_window_get_title,
+};
+
+void sp_ui_set_window(SpUi *ui, SpWindow *window) {
+    if (!ui) return;
+    ui->window = window;
+    ui->win_ops = window ? &sp__w32_window_ops : NULL;
 }
 
 void sp_window_pump(SpWindow *w, SpUi *ui, int timeout_ms) {

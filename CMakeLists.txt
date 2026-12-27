@@ -72,6 +72,7 @@ set(SPRUCE_CORE_SOURCES
     src/core/widget_spinner.c
     src/core/widget_search.c
     src/core/widget_colorpicker.c
+    src/core/widget_header.c
     ${SPRUCE_EMBED_C}
 )
 

@@ -7,6 +7,9 @@
  *     so Enter maps to '=' without fighting a focused button,
  *   - keys use sp_node_set_focus_on_click(false): clickable without stealing
  *     keyboard focus,
+ *   - the header is a real window header bar (sp_header_create): dragging
+ *     it moves the window, double-click maximizes, and building it replaces
+ *     the default header bar the app layer would install otherwise,
  *   - muted labels use color roles (sp_label_set_color_role) and follow
  *     theme switches automatically,
  *   - the display keeps the theme's font_display typeface but draws it at an
@@ -381,15 +384,14 @@ static void add_key(SpNode *grid, const char *label, const char *action,
 static void build_ui(SpUi *ui) {
     SpTheme *th = sp_ui_theme(ui);
     SpNode *root = sp_ui_root(ui);
-    sp_node_set_padding(root, 16, 16, 16, 16);
-    sp_node_set_gap(root, 12);
-    sp_node_set_align(root, SP_ALIGN_STRETCH);
 
-    /* ---- header ---------------------------------------------------------- */
-    SpNode *header = sp_row_create(root);
-    sp_node_set_align(header, SP_ALIGN_CENTER);
+    /* ---- header: a real window header bar --------------------------------
+     * sp_header_create() is client-drawn chrome: dragging it moves the
+     * window, double-click toggles maximize, and because the app builds its
+     * own bar the app layer does NOT install the default one
+     * (SpAppDesc.header defaults to SP_APP_HEADER_AUTO). */
+    SpNode *header = sp_header_create(root);
     sp_node_set_justify(header, SP_JUSTIFY_SPACE_BETWEEN);
-    sp_node_set_grow(header, 0.0f);
 
     SpNode *title = sp_label_create(header, "Calculator");
     sp_label_set_font(title, th->font_title);
@@ -405,8 +407,15 @@ static void build_ui(SpUi *ui) {
     sp_button_set_variant(quit_btn, SP_BUTTON_GHOST);
     sp_signal_connect(quit_btn, SP_SIGNAL_PRESSED, on_quit, NULL, NULL);
 
+    /* ---- content below the header ---------------------------------------- */
+    SpNode *content = sp_column_create(root);
+    sp_node_set_grow(content, 1.0f);
+    sp_node_set_padding(content, 16, 16, 16, 16);
+    sp_node_set_gap(content, 12);
+    sp_node_set_align(content, SP_ALIGN_STRETCH);
+
     /* ---- display --------------------------------------------------------- */
-    SpNode *display = sp_panel_create(root);
+    SpNode *display = sp_panel_create(content);
     sp_node_set_padding(display, 18, 14, 18, 14);
     sp_node_set_gap(display, 4);
     sp_node_set_align(display, SP_ALIGN_STRETCH);
@@ -426,7 +435,7 @@ static void build_ui(SpUi *ui) {
     sp_label_set_align(g_display_label, SP_TEXT_RIGHT);
 
     /* ---- keypad: one grid, four equal tracks ----------------------------- */
-    SpNode *keypad = sp_grid_create(root, 4);
+    SpNode *keypad = sp_grid_create(content, 4);
     sp_grid_set_gaps(keypad, 8.0f, 8.0f);
     sp_node_set_grow(keypad, 1.0f); /* fill the remaining vertical space */
     /* CSS-style inheritance: every key's internal label picks this up */
@@ -459,7 +468,7 @@ static void build_ui(SpUi *ui) {
 
     /* ---- footer ---------------------------------------------------------- */
     g_footer_label = sp_label_create(
-        root, "Keys: 0-9  .  +  -  *  /  %  =  Enter  Backspace  Esc  F11\n"
+        content, "Keys: 0-9  .  +  -  *  /  %  =  Enter  Backspace  Esc  F11\n"
               "Numpad: digits  +-*/  Enter;  keypad '.' also works");
     sp_label_set_font(g_footer_label, th->font_small);
     sp_label_set_color_role(g_footer_label, SP_COLOR_TEXT_MUTED);

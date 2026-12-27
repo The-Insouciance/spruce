@@ -99,6 +99,24 @@ typedef struct SpHubEntry {
 /* ------------------------------------------------------------------------- */
 struct SpFont;
 
+/* Window operations the header bar needs, installed by the active platform
+ * backend when sp_ui_set_window() is called (defined per backend; headless
+ * builds leave ui->win_ops NULL so window actions no-op). */
+typedef struct SpWindowOps {
+    void (*begin_move)(SpWindow *win);
+    bool (*is_maximized)(const SpWindow *win);
+    void (*set_maximized)(SpWindow *win, bool maximized);
+    void (*request_close)(SpWindow *win);
+    void (*iconify)(SpWindow *win);
+    const char *(*get_title)(const SpWindow *win);
+} SpWindowOps;
+
+/* Header-bar interaction state (double-click detection / drag threshold). */
+typedef struct SpHeaderData {
+    double last_press_time; /* ui->time of the previous press; <0 = consumed */
+    float last_press_x, last_press_y;
+} SpHeaderData;
+
 /* ------------------------------------------------------------------------- */
 /* Node                                                                      */
 /* ------------------------------------------------------------------------- */
@@ -219,6 +237,7 @@ struct SpNode {
             uint32_t columns;   /* >= 1 */
             float col_gap, row_gap;
         } grid;
+        struct SpHeaderData header;
     } data;
 };
 
@@ -243,6 +262,15 @@ struct SpUi {
     SpDrawList draw;
     SpPainter painter;
     SpFont *fonts;
+
+    /* attached platform window (sp_ui_set_window): header bars drag /
+     * maximize through it; NULL in headless use */
+    SpWindow *window;
+    const SpWindowOps *win_ops;
+    /* title label of the default header (sp_ui_install_default_header);
+     * follows sp_window_get_title() each frame. Checked with
+     * sp__node_alive() before use. */
+    SpNode *header_title;
 
     /* queued input events */
     SpEvent *events;
@@ -409,11 +437,16 @@ void sp__textinput_paint(SpNode *n, SpPainter *p, SpUi *ui);
 void sp__progress_paint(SpNode *n, SpPainter *p, SpUi *ui);
 void sp__scroll_paint_bg(SpNode *n, SpPainter *p, SpUi *ui);
 void sp__scroll_paint_fg(SpNode *n, SpPainter *p, SpUi *ui);
+void sp__header_paint(SpNode *n, SpPainter *p, SpUi *ui);
+float sp__header_height(const SpTheme *th);
 
 /* widget interaction hooks (implemented per widget file) */
 void sp__button_on_press(SpNode *n, SpUi *ui);
 bool sp__button_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton button);
 bool sp__button_on_key(SpNode *n, SpUi *ui, SpKey key, uint32_t mods);
+
+void sp__header_on_press(SpNode *n, SpUi *ui, float px, float py);
+void sp__header_on_drag(SpNode *n, SpUi *ui, float px, float py);
 
 void sp__checkbox_on_press(SpNode *n, SpUi *ui);
 bool sp__checkbox_on_release(SpNode *n, SpUi *ui, bool inside, SpMouseButton button);

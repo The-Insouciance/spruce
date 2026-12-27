@@ -40,7 +40,23 @@ struct SpApp {
     bool has_rendered;
     uint32_t last_width, last_height;
     float last_scale;
+
+    /* header bar bookkeeping (SpAppDesc.header) */
+    int header_mode;
+    bool header_checked;
 };
+
+/* Depth-first search for a SP_NODE_HEADER bar (the app's own chrome). */
+static SpNode *find_header_node(SpNode *n) {
+    if (!n) return NULL;
+    if (sp_node_get_type(n) == SP_NODE_HEADER) return n;
+    uint32_t count = sp_node_get_child_count(n);
+    for (uint32_t i = 0; i < count; i++) {
+        SpNode *hit = find_header_node(sp_node_get_child(n, i));
+        if (hit) return hit;
+    }
+    return NULL;
+}
 
 /* ------------------------------------------------------------------------- */
 /* Platform plumbing the end developer should not have to write              */
@@ -121,6 +137,7 @@ SpApp *sp_app_create(const SpAppDesc *desc, char *err, size_t err_size) {
         sp__startup_error(err, err_size, title, "out of memory");
         return NULL;
     }
+    app->header_mode = d.header ? d.header : SP_APP_HEADER_DEFAULT;
 
     app->window = sp_window_create(title, width, height);
     if (!app->window) {
@@ -128,6 +145,11 @@ SpApp *sp_app_create(const SpAppDesc *desc, char *err, size_t err_size) {
         free(app);
         return NULL;
     }
+    /* client-drawn chrome: the header bar replaces the native title bar
+     * (set before the first Wayland configure so there is no native-bar
+     * flash; Windows/macOS switch styles live) */
+    if (app->header_mode != SP_APP_HEADER_NONE)
+        sp_window_set_custom_decorations(app->window, true);
 
     app->ui = sp_ui_create(d.theme);
     if (!app->ui) {
@@ -136,6 +158,7 @@ SpApp *sp_app_create(const SpAppDesc *desc, char *err, size_t err_size) {
         free(app);
         return NULL;
     }
+    sp_ui_set_window(app->ui, app->window);
     if (d.event_listener)
         sp_ui_set_event_listener(app->ui, d.event_listener, d.event_ud);
 
@@ -255,6 +278,17 @@ bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud) {
 
     if (frame)
         frame(ui, ud);
+
+    /* First frame: with SP_APP_HEADER_AUTO install the default header bar
+     * unless the app built its own sp_header_create() chrome (the runtime
+     * stand-in for compile-time source scanning; SPRUCE_NO_DEFAULT_HEADER
+     * compiles AUTO into NONE). Checked once so apps that build their UI
+     * over several frames are not double-chromed. */
+    if (!app->header_checked) {
+        app->header_checked = true;
+        if (app->header_mode == SP_APP_HEADER_AUTO && !find_header_node(ui->root))
+            sp_ui_install_default_header(ui, win);
+    }
 
     sp_ui_frame(ui, (float)w, (float)h, dt);
     if (sp_window_should_close(win))

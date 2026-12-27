@@ -23,7 +23,7 @@ static bool is_container(const SpNode *n) {
     return n->type == SP_NODE_BOX || n->type == SP_NODE_BUTTON ||
            n->type == SP_NODE_CHECKBOX || n->type == SP_NODE_RADIO ||
            n->type == SP_NODE_RADIO_GROUP || n->type == SP_NODE_SEARCH_BAR ||
-           n->type == SP_NODE_SCROLL;
+           n->type == SP_NODE_SCROLL || n->type == SP_NODE_HEADER;
 }
 
 /* ---- grid ---------------------------------------------------------------- */
@@ -178,6 +178,12 @@ static void measure_node(SpUi *ui, SpNode *n, float avail_w, float avail_h) {
         if (count > 1) main_total += L->gap * (float)(count - 1);
         content_w = row ? main_total : cross_max;
         content_h = row ? cross_max : main_total;
+        if (n->type == SP_NODE_HEADER) {
+            /* a bar never shrinks below the theme's header height, even when
+             * empty; the width comes from its 100% width override */
+            float hh = sp__header_height(th);
+            if (content_h < hh) content_h = hh;
+        }
     } else {
         switch (n->type) {
         case SP_NODE_LABEL: {

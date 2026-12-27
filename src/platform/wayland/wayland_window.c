@@ -84,10 +84,13 @@ struct SpWindow {
     uint32_t pending_w, pending_h; /* size from the latest configure */
     uint32_t restore_w, restore_h; /* last compositor-free (normal) size */
     bool was_max_or_fullscreen;
+    bool is_maximized;
+    bool custom_decorations;
     bool focused;
     bool should_close;
     bool display_dead;
     bool configured;
+    char *title;
 
     /* content scale (logical -> device pixels) */
     float scale;
@@ -98,6 +101,8 @@ struct SpWindow {
 
     /* pointer */
     bool pointer_inside;
+    bool pointer_pressed;
+    uint32_t pointer_press_serial; /* serial of the active button press */
     double pointer_x, pointer_y;
     uint32_t pointer_enter_serial;
     struct wl_cursor_theme *cursor_theme;
@@ -239,8 +244,10 @@ static void toplevel_configure(void *data, struct xdg_toplevel *tl, int32_t widt
     (void)tl;
     SpWindow *w = (SpWindow *)data;
     bool activated = states_contain(states, XDG_TOPLEVEL_STATE_ACTIVATED);
-    bool max_or_fs = states_contain(states, XDG_TOPLEVEL_STATE_MAXIMIZED) ||
-                     states_contain(states, XDG_TOPLEVEL_STATE_FULLSCREEN);
+    bool maximized = states_contain(states, XDG_TOPLEVEL_STATE_MAXIMIZED);
+    bool max_or_fs = maximized || states_contain(states, XDG_TOPLEVEL_STATE_FULLSCREEN);
+
+    w->is_maximized = maximized;
 
     if (activated != w->focused) {
         w->focused = activated;
@@ -438,11 +445,17 @@ static void pointer_motion(void *data, struct wl_pointer *p, uint32_t time, wl_f
 static void pointer_button(void *data, struct wl_pointer *p, uint32_t serial, uint32_t time,
                            uint32_t button, uint32_t state) {
     (void)p;
-    (void)serial;
     (void)time;
     SpWindow *w = (SpWindow *)data;
     SpMouseButton which = map_button(button);
     if (which == SP_MOUSE_NONE) return;
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        /* kept for xdg_toplevel.move (header-bar dragging) */
+        w->pointer_press_serial = serial;
+        w->pointer_pressed = true;
+    } else {
+        w->pointer_pressed = false;
+    }
     SpEvent ev;
     memset(&ev, 0, sizeof(ev));
     ev.type = state == WL_POINTER_BUTTON_STATE_PRESSED ? SP_EVENT_POINTER_DOWN
@@ -941,6 +954,7 @@ static void destroy_pointer(SpWindow *w) {
     w->pointer = NULL;
     w->pointer_inside = false;
     w->pointer_enter_serial = 0;
+    w->pointer_pressed = false;
     pointer_flush_wheel(w);
 }
 
@@ -1110,6 +1124,14 @@ static void log_display_error(SpWindow *w) {
 
 /* ---- public API ------------------------------------------------------------- */
 
+static char *sp__wl_strdup(const char *s) {
+    if (!s) return NULL;
+    size_t n = strlen(s) + 1;
+    char *copy = (char *)malloc(n);
+    if (copy) memcpy(copy, s, n);
+    return copy;
+}
+
 SpWindow *sp_window_create(const char *title, uint32_t width, uint32_t height) {
     if (width == 0) width = 800;
     if (height == 0) height = 600;
@@ -1167,6 +1189,7 @@ SpWindow *sp_window_create(const char *title, uint32_t width, uint32_t height) {
         }
     }
     if (title) xdg_toplevel_set_title(w->toplevel, title);
+    w->title = sp__wl_strdup(title ? title : "");
     xdg_toplevel_set_app_id(w->toplevel, "spruce");
     wl_surface_commit(w->surface);
     wl_display_roundtrip(w->display); /* initial configure + output enter/scale events */
@@ -1204,6 +1227,7 @@ void sp_window_destroy(SpWindow *w) {
     if (w->xkb_state) xkb_state_unref(w->xkb_state);
     if (w->xkb_keymap) xkb_keymap_unref(w->xkb_keymap);
     if (w->xkb_ctx) xkb_context_unref(w->xkb_ctx);
+    free(w->title);
     if (w->display) {
         wl_display_flush(w->display);
         wl_display_disconnect(w->display);
@@ -1253,6 +1277,8 @@ void sp_window_set_cursor(SpWindow *win, SpCursor cursor) {
 void sp_window_set_title(SpWindow *win, const char *title) {
     if (!win || !win->toplevel || !title) return;
     xdg_toplevel_set_title(win->toplevel, title);
+    free(win->title);
+    win->title = sp__wl_strdup(title);
     if (win->display) wl_display_flush(win->display);
 }
 
@@ -1284,6 +1310,58 @@ void sp_window_set_fullscreen(SpWindow *win, bool fullscreen) {
     else
         xdg_toplevel_unset_fullscreen(win->toplevel);
     if (win->display) wl_display_flush(win->display);
+}
+
+bool sp_window_is_maximized(const SpWindow *win) {
+    return win ? win->is_maximized : false;
+}
+
+const char *sp_window_get_title(const SpWindow *win) {
+    return win ? win->title : NULL;
+}
+
+void sp_window_set_custom_decorations(SpWindow *win, bool custom) {
+    if (!win || win->custom_decorations == custom) return;
+    win->custom_decorations = custom;
+    if (!win->toplevel_deco) {
+        /* no zxdg_decoration_v1: the compositor draws its own bar and there
+         * is no way to ask it to stop; the header still works as a toolbar */
+        if (custom)
+            fprintf(stderr, "[spruce.wayland] compositor has no xdg-decoration "
+                            "protocol; keeping server-side decorations\n");
+        return;
+    }
+    zxdg_toplevel_decoration_v1_set_mode(
+        win->toplevel_deco, custom ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE
+                                   : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+    if (win->display) wl_display_flush(win->display);
+}
+
+bool sp_window_get_custom_decorations(const SpWindow *win) {
+    return win ? win->custom_decorations : false;
+}
+
+void sp_window_begin_move(SpWindow *win) {
+    if (!win || !win->toplevel || !win->seat || !win->pointer_pressed) return;
+    xdg_toplevel_move(win->toplevel, win->seat, win->pointer_press_serial);
+    if (win->display) wl_display_flush(win->display);
+}
+
+/* ---- window-op table for header bars (sp_ui_set_window) ---------------------- */
+
+static const SpWindowOps sp__wl_window_ops = {
+    .begin_move = sp_window_begin_move,
+    .is_maximized = sp_window_is_maximized,
+    .set_maximized = sp_window_set_maximized,
+    .request_close = sp_window_request_close,
+    .iconify = sp_window_iconify,
+    .get_title = sp_window_get_title,
+};
+
+void sp_ui_set_window(SpUi *ui, SpWindow *window) {
+    if (!ui) return;
+    ui->window = window;
+    ui->win_ops = window ? &sp__wl_window_ops : NULL;
 }
 
 void sp_window_pump(SpWindow *w, SpUi *ui, int timeout_ms) {

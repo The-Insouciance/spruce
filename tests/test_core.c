@@ -2783,6 +2783,164 @@ static void test_font_size_override(void) {
     sp_ui_destroy(ui);
 }
 
+/* ---- header bar ------------------------------------------------------------- */
+
+static char fake_title[64] = "Test App";
+static bool fake_maximized, fake_closed, fake_iconified, fake_moved;
+static int fake_max_calls;
+static int fake_window_obj; /* never dereferenced; ops drive everything */
+
+static const char *fake_ops_get_title(const SpWindow *win) {
+    (void)win;
+    return fake_title;
+}
+static bool fake_ops_is_maximized(const SpWindow *win) {
+    (void)win;
+    return fake_maximized;
+}
+static void fake_ops_set_maximized(SpWindow *win, bool m) {
+    (void)win;
+    fake_maximized = m;
+    fake_max_calls++;
+}
+static void fake_ops_request_close(SpWindow *win) {
+    (void)win;
+    fake_closed = true;
+}
+static void fake_ops_iconify(SpWindow *win) {
+    (void)win;
+    fake_iconified = true;
+}
+static void fake_ops_begin_move(SpWindow *win) {
+    (void)win;
+    fake_moved = true;
+}
+
+static void send_button(SpUi *ui, float x, float y, bool down) {
+    SpEvent ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = down ? SP_EVENT_POINTER_DOWN : SP_EVENT_POINTER_UP;
+    ev.button.which = SP_MOUSE_LEFT;
+    ev.button.x = x;
+    ev.button.y = y;
+    sp_ui_handle_event(ui, &ev);
+}
+
+static void test_header_bar(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpTheme *th = sp_ui_theme(ui);
+    CHECK_NEAR(th->header_height, 40.0f, 1e-4);
+
+    /* the widget: full-width bar of the theme header height, content below */
+    SpNode *col = sp_column_create(sp_ui_root(ui));
+    SpNode *bar = sp_header_create(col);
+    CHECK(bar != NULL);
+    CHECK(sp_node_get_type(bar) == SP_NODE_HEADER);
+    SpNode *content = sp_panel_create(col);
+    sp_node_set_grow(content, 1.0f);
+    sp_ui_frame(ui, 300, 200, 0);
+    SpRect rb = sp_node_get_rect(bar);
+    CHECK_NEAR(rb.h, th->header_height, 1e-3);
+    CHECK_NEAR(rb.w, 300.0f, 1e-3);
+    CHECK_NEAR(rb.x, 0.0f, 1e-3);
+    CHECK_NEAR(sp_node_get_rect(content).y, rb.y + rb.h, 1e-3);
+    CHECK(sp_ui_check_layout(ui));
+
+    /* headless (no window attached): press/drag must not crash or misbehave */
+    sp_ui_click(ui, bar);
+    sp_ui_frame(ui, 300, 200, 0);
+    push_move(ui, 50.0f, 20.0f);
+    sp_ui_frame(ui, 300, 200, 0);
+    CHECK(sp_node_get_child_count(col) == 2);
+
+    /* ---- default header with a fake ops table ---- */
+    const SpWindowOps fake_ops = {
+        .begin_move = fake_ops_begin_move,
+        .is_maximized = fake_ops_is_maximized,
+        .set_maximized = fake_ops_set_maximized,
+        .request_close = fake_ops_request_close,
+        .iconify = fake_ops_iconify,
+        .get_title = fake_ops_get_title,
+    };
+    ui->window = (SpWindow *)&fake_window_obj;
+    ui->win_ops = &fake_ops;
+
+    sp_ui_install_default_header(ui, ui->window);
+    sp_ui_frame(ui, 300, 200, 0);
+    SpNode *def = sp_node_get_child(sp_ui_root(ui), 0);
+    CHECK(sp_node_get_type(def) == SP_NODE_HEADER);
+    CHECK(def != bar); /* a separate bar, prepended above the app content */
+    CHECK(sp_ui_check_layout(ui));
+    CHECK(sp_ui_draw_list(ui)->text_vertex_count > 0); /* the "x" label draws */
+    /* structure: [title area, buttons row] */
+    CHECK(sp_node_get_child_count(def) == 2);
+    SpNode *btn_area = sp_node_get_child(def, 1);
+    CHECK(sp_node_get_child_count(btn_area) == 3);
+    CHECK(ui->header_title != NULL);
+    CHECK(sp__str_eq("Test App", sp_label_get_text(ui->header_title)));
+
+    /* buttons fire window actions through the ops table */
+    SpNode *minb = sp_node_get_child(btn_area, 0);
+    SpNode *maxb = sp_node_get_child(btn_area, 1);
+    SpNode *closeb = sp_node_get_child(btn_area, 2);
+    sp_ui_click(ui, closeb);
+    sp_ui_frame(ui, 300, 200, 0);
+    CHECK(fake_closed);
+    sp_ui_click(ui, minb);
+    sp_ui_frame(ui, 300, 200, 0);
+    CHECK(fake_iconified);
+    sp_ui_click(ui, maxb);
+    sp_ui_frame(ui, 300, 200, 0);
+    CHECK(fake_maximized && fake_max_calls == 1);
+    sp_ui_click(ui, maxb);
+    sp_ui_frame(ui, 300, 200, 0);
+    CHECK(!fake_maximized && fake_max_calls == 2);
+
+    /* the title label follows the window title on the next frame */
+    snprintf(fake_title, sizeof(fake_title), "Renamed");
+    sp_ui_frame(ui, 300, 200, 0);
+    CHECK(sp__str_eq("Renamed", sp_label_get_text(ui->header_title)));
+
+    /* dragging the bar moves the window past a small threshold */
+    fake_moved = false;
+    SpRect rd = sp_node_get_rect(def);
+    float hx = rd.x + rd.w * 0.5f, hy = rd.y + rd.h * 0.5f;
+    send_button(ui, hx, hy, true);
+    push_move(ui, hx + 2.0f, hy + 2.0f);
+    sp_ui_frame(ui, 300, 200, 0);
+    CHECK(!fake_moved); /* below the drag threshold */
+    push_move(ui, hx + 20.0f, hy + 20.0f);
+    sp_ui_frame(ui, 300, 200, 0);
+    CHECK(fake_moved); /* crossed the threshold -> begin_move */
+    send_button(ui, hx + 20.0f, hy + 20.0f, false);
+    sp_ui_frame(ui, 300, 200, 0);
+
+    /* double click toggles maximize instead of dragging */
+    fake_maximized = false;
+    fake_max_calls = 0;
+    send_button(ui, hx, hy, true);
+    sp_ui_frame(ui, 300, 200, 0); /* dt = 0: both presses share one timestamp */
+    send_button(ui, hx, hy, false);
+    sp_ui_frame(ui, 300, 200, 0);
+    send_button(ui, hx, hy, true);
+    sp_ui_frame(ui, 300, 200, 0);
+    CHECK(fake_maximized && fake_max_calls == 1);
+    send_button(ui, hx, hy, false);
+    sp_ui_frame(ui, 300, 200, 0);
+
+    /* the press after a double click is a fresh gesture: dragging works but
+     * no triple-click maximize fires */
+    fake_moved = false;
+    send_button(ui, hx, hy, true);
+    push_move(ui, hx + 20.0f, hy + 20.0f);
+    sp_ui_frame(ui, 300, 200, 0);
+    CHECK(fake_moved && fake_max_calls == 1);
+    send_button(ui, hx + 20.0f, hy + 20.0f, false);
+    sp_ui_frame(ui, 300, 200, 0);
+
+    sp_ui_destroy(ui);
+}
+
 static void test_testing_helpers(void) {
     SpUi *ui = sp_ui_create(NULL);
     SpNode *col = sp_column_create(sp_ui_root(ui));
@@ -3221,6 +3379,7 @@ int main(void) {
     RUN(test_theme_and_fonts_swap);
     RUN(test_font_display_and_empty_label);
     RUN(test_font_size_override);
+    RUN(test_header_bar);
     RUN(test_theme_from_system);
     RUN(test_testing_helpers);
     RUN(test_utf8_text_input);

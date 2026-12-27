@@ -57,6 +57,114 @@ void sp_ui_destroy(SpUi *ui) {
 
 SpNode *sp_ui_root(SpUi *ui) { return ui ? ui->root : NULL; }
 
+/* NOTE: sp_ui_set_window() is defined by the active platform backend, not
+ * here: it attaches the window AND installs that backend's window-op table
+ * (SpWindowOps) so header bars can act on the window. Headless builds never
+ * link a backend, so ui->win_ops stays NULL and window actions no-op. */
+
+/* ---- default header bar ------------------------------------------------------ */
+
+/* Window-action handlers for the default header's buttons. They read the
+ * attached window at event time, so they stay safe across theme/window
+ * changes and no-op in headless use. */
+static void header_action_close(const SpSignal *s, void *ud) {
+    (void)s;
+    SpUi *ui = (SpUi *)ud;
+    if (ui->win_ops && ui->win_ops->request_close && ui->window)
+        ui->win_ops->request_close(ui->window);
+}
+static void header_action_minimize(const SpSignal *s, void *ud) {
+    (void)s;
+    SpUi *ui = (SpUi *)ud;
+    if (ui->win_ops && ui->win_ops->iconify && ui->window)
+        ui->win_ops->iconify(ui->window);
+}
+static void header_action_maximize(const SpSignal *s, void *ud) {
+    (void)s;
+    SpUi *ui = (SpUi *)ud;
+    const SpWindowOps *ops = ui->win_ops;
+    if (ops && ops->set_maximized && ops->is_maximized && ui->window)
+        ops->set_maximized(ui->window, !ops->is_maximized(ui->window));
+}
+
+/* Icons drawn with painter primitives (no font dependency): minimize is a
+ * bar, maximize an outlined square. Close uses the button's "x" label. */
+static void paint_minimize_icon(SpNode *n, SpPainter *p, void *ud) {
+    (void)ud;
+    SpUi *ui = n->ui;
+    float a = sp__node_effective_enabled(n) ? 1.0f : 0.45f;
+    float cx = n->rect.x + n->rect.w * 0.5f;
+    float cy = n->rect.y + n->rect.h * 0.5f;
+    SpRect bar = { cx - 5.0f, cy - 0.75f, 10.0f, 1.5f };
+    sp_painter_fill(p, bar, 0.75f, sp_color_alpha(ui->theme.text, ui->theme.text.a * a));
+}
+static void paint_maximize_icon(SpNode *n, SpPainter *p, void *ud) {
+    (void)ud;
+    SpUi *ui = n->ui;
+    float a = sp__node_effective_enabled(n) ? 1.0f : 0.45f;
+    SpRect sq = { n->rect.x + n->rect.w * 0.5f - 4.5f, n->rect.y + n->rect.h * 0.5f - 4.5f,
+                  9.0f, 9.0f };
+    sp_painter_outline(p, sq, 1.5f, sp_color_alpha(ui->theme.text, ui->theme.text.a * a), 1.2f);
+}
+
+/* Small flat window button: fixed square, ghost hover, painted icon. */
+static SpNode *header_button(SpNode *bar, const char *text, SpPaintFn icon) {
+    SpNode *b = sp_button_create(bar, text);
+    if (!b) return NULL;
+    sp_button_set_variant(b, SP_BUTTON_GHOST);
+    sp_node_set_width(b, sp_px(44.0f));
+    sp_node_set_radius(b, 4.0f);
+    b->layout.pad[0] = b->layout.pad[2] = 0.0f;
+    b->focus_on_click = false;
+    if (icon) sp_node_set_paint(b, icon, NULL);
+    return b;
+}
+
+void sp_ui_install_default_header(SpUi *ui, SpWindow *window) {
+    if (!ui || !ui->root) return;
+    /* prepend so app content added earlier stays below the bar */
+    SpNode *bar = sp_header_create(ui->root);
+    if (!bar) return;
+    if (ui->root->child_count >= 2) {
+        SpNode **ch = ui->root->children;
+        SpNode *h = ch[ui->root->child_count - 1];
+        memmove(&ch[1], &ch[0], (ui->root->child_count - 1) * sizeof(SpNode *));
+        ch[0] = h;
+    }
+    bar->name = sp__strdup("default_header");
+
+    /* centered title inside the space left of the buttons */
+    SpNode *title_area = sp_box_create(bar);
+    if (title_area) {
+        sp_node_set_grow(title_area, 1.0f);
+        title_area->layout.justify = SP_JUSTIFY_CENTER;
+        title_area->layout.align = SP_ALIGN_CENTER;
+        SpNode *title = sp_label_create(title_area, window && ui->win_ops && ui->win_ops->get_title
+                                                          ? ui->win_ops->get_title(window)
+                                                          : "");
+        if (title) {
+            title->layout.margin[0] = title->layout.margin[2] = 16.0f;
+            ui->header_title = title;
+        }
+    }
+
+    SpNode *buttons = sp_box_create(bar);
+    if (buttons) {
+        buttons->layout.direction = SP_DIR_ROW;
+        buttons->layout.gap = 2.0f;
+        sp_node_set_align(buttons, SP_ALIGN_STRETCH); /* buttons fill the bar height */
+        SpNode *minb = header_button(buttons, "", paint_minimize_icon);
+        SpNode *maxb = header_button(buttons, "", paint_maximize_icon);
+        SpNode *closeb = header_button(buttons, "\xC3\x97", NULL); /* U+00D7 */
+        if (closeb && closeb->data.button.label)
+            sp_label_set_font(closeb->data.button.label, ui->theme.font_title);
+        if (minb) sp_signal_connect(minb, SP_SIGNAL_PRESSED, header_action_minimize, ui, NULL);
+        if (maxb) sp_signal_connect(maxb, SP_SIGNAL_PRESSED, header_action_maximize, ui, NULL);
+        if (closeb) sp_signal_connect(closeb, SP_SIGNAL_PRESSED, header_action_close, ui, NULL);
+    }
+    sp__node_mark_dirty(ui);
+}
+
 SpTheme *sp_ui_theme(SpUi *ui) { return ui ? &ui->theme : NULL; }
 
 void sp_ui_set_theme(SpUi *ui, const SpTheme *theme) {
@@ -326,6 +434,7 @@ static void handle_pointer_down(SpUi *ui, SpMouseButton button, float x, float y
         case SP_NODE_COLOR_PICKER: sp__colorpicker_on_press(target, ui, x, y); break;
         case SP_NODE_SWITCH: sp__switch_on_press(target, ui); break;
         case SP_NODE_SCROLL: sp__scroll_on_press(target, ui, x, y); break;
+        case SP_NODE_HEADER: sp__header_on_press(target, ui, x, y); break;
         default: break;
         }
     }
@@ -435,6 +544,7 @@ static void process_event(SpUi *ui, const SpEvent *ev) {
             case SP_NODE_TEXT_INPUT: sp__textinput_on_drag(c, ui, ev->pointer.x, ui->mods); break;
             case SP_NODE_COLOR_PICKER: sp__colorpicker_on_drag(c, ui, ev->pointer.x, ev->pointer.y); break;
             case SP_NODE_SCROLL: sp__scroll_on_drag(c, ui, ev->pointer.y); break;
+            case SP_NODE_HEADER: sp__header_on_drag(c, ui, ev->pointer.x, ev->pointer.y); break;
             default: break;
             }
         }
@@ -525,6 +635,11 @@ static void update_animations(SpUi *ui, SpNode *n, float dt) {
         break;
     default:
         break;
+    }
+    /* the default header's title follows the window title */
+    if (n == ui->header_title && ui->win_ops && ui->win_ops->get_title && ui->window) {
+        const char *t = ui->win_ops->get_title(ui->window);
+        if (t && !sp__str_eq(t, sp_label_get_text(n))) sp_label_set_text(n, t);
     }
     for (uint32_t i = 0; i < n->child_count; i++)
         update_animations(ui, n->children[i], dt);

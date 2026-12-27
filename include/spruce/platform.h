@@ -73,6 +73,37 @@ SP_API void sp_window_iconify(SpWindow *win);
 SP_API void sp_window_set_maximized(SpWindow *win, bool maximized);
 SP_API void sp_window_set_fullscreen(SpWindow *win, bool fullscreen);
 
+/* True while the window is in the compositor/system "maximized" state
+ * (Wayland xdg_toplevel MAXIMIZED state, Windows IsZoomed, macOS isZoomed;
+ * fullscreen does not count). */
+SP_API bool sp_window_is_maximized(const SpWindow *win);
+
+/* The window's current title (as passed to sp_window_create /
+ * sp_window_set_title). The pointer stays valid until the window is
+ * destroyed or the title changes. NULL when `win` is NULL. */
+SP_API const char *sp_window_get_title(const SpWindow *win);
+
+/* Client-drawn window chrome (custom header bars): when enabled the platform
+ * steps back so the app UI draws its own header -
+ *   Wayland: xdg-decoration CLIENT_SIDE mode (compositors without
+ *            zxdg_decoration_v1 keep their server-side bar),
+ *   Windows: borderless WS_POPUP style with 8px edge-resize zones and
+ *            programmatic drag,
+ *   macOS:   transparent full-size-content titlebar; the native traffic
+ *            lights stay, the title text is hidden.
+ * Call any time; applies immediately on Windows/macOS and asynchronously on
+ * Wayland. Default: false (native decorations). */
+SP_API void sp_window_set_custom_decorations(SpWindow *win, bool custom);
+SP_API bool sp_window_get_custom_decorations(const SpWindow *win);
+
+/* Begin an interactive window move driven by the pointer, for header-bar
+ * dragging. Call while the left button is held (e.g. from a pointer-down
+ * handler on your header): Wayland sends xdg_toplevel.move with the active
+ * press serial, Windows starts the system drag loop, macOS drags the window
+ * with the pointer until the button is released. No-op when no button is
+ * held or the platform does not support it. */
+SP_API void sp_window_begin_move(SpWindow *win);
+
 #ifdef __cplusplus
 }
 #endif

@@ -15,10 +15,26 @@
 extern "C" {
 #endif
 
+typedef struct SpWindow SpWindow;
+
 /* Create a UI context. `theme` may be NULL for the default dark theme.
  * Font slots left NULL in the theme are filled with built-in fonts. */
 SP_API SpUi *sp_ui_create(const SpTheme *theme);
 SP_API void sp_ui_destroy(SpUi *ui);
+
+/* Attach the window the UI is displayed in. Header bars need it: dragging a
+ * header (sp_header_create) moves the window and double-click toggles
+ * maximize. The app layer sets it automatically. */
+SP_API void sp_ui_set_window(SpUi *ui, SpWindow *window);
+
+/* Build and prepend the default header bar into the UI root: centered
+ * window title, minimize/maximize/close buttons on the right. The title
+ * follows sp_window_set_title(). Normally the app layer calls this
+ * automatically on the first frame (SpAppDesc.header); custom loops may call
+ * it themselves - pass NULL for a headless title bar (window actions then
+ * no-op). Creating your own sp_header_create() bar instead is the way to
+ * replace it. */
+SP_API void sp_ui_install_default_header(SpUi *ui, SpWindow *window);
 
 /* The root node (fills the window). Add your widgets under it. */
 SP_API SpNode *sp_ui_root(SpUi *ui);

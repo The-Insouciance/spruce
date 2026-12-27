@@ -39,6 +39,7 @@ SpTheme sp_theme_dark(void) {
     t.padding = 16.0f;
     t.gap = 10.0f;
     t.focus_ring_width = 2.0f;
+    t.header_height = 40.0f;
     return t;
 }
 
@@ -72,6 +73,7 @@ SpTheme sp_theme_light(void) {
     t.padding = 16.0f;
     t.gap = 10.0f;
     t.focus_ring_width = 2.0f;
+    t.header_height = 40.0f;
     return t;
 }
 

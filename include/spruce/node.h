@@ -29,7 +29,10 @@ typedef enum SpNodeType {
     SP_NODE_COLOR_PICKER,/* square or circular color picker */
     SP_NODE_SWITCH,      /* animated on/off toggle switch */
     SP_NODE_SPINNER,     /* animated loading spinner */
-    SP_NODE_GRID         /* equal-track grid: children flow into cells */
+    SP_NODE_GRID,        /* equal-track grid: children flow into cells */
+    SP_NODE_HEADER       /* window header bar: drags the window and hosts the
+                            app's own chrome; its presence suppresses the
+                            default header (see sp_header_create) */
 } SpNodeType;
 
 typedef enum SpDirection {

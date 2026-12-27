@@ -36,6 +36,17 @@ SP_API SpNode *sp_column_create(SpNode *parent);  /* direction = COLUMN */
 /* Themed surface panel: background, border, radius and padding. */
 SP_API SpNode *sp_panel_create(SpNode *parent);
 
+/* ---- Header bar ------------------------------------------------------------ */
+/* A client-side window header (custom title bar): a themed bar sized by the
+ * theme's `header_height` that spans its parent's width (override with
+ * sp_node_set_width when nesting). Dragging it moves the window and
+ * double-clicking toggles maximize (no-ops when no window is attached via
+ * sp_ui_set_window()). Add your own content as children - a centered title
+ * label, window buttons, tabs ... A SP_NODE_HEADER anywhere in the tree
+ * suppresses the default header bar the app layer would otherwise install
+ * (see SpAppDesc.header). */
+SP_API SpNode *sp_header_create(SpNode *parent);
+
 /* ---- Grid ----------------------------------------------------------------- */
 /* Children flow left-to-right into `columns` equal-width tracks, wrapping to
  * the next row after the last column (spans wrap early when they do not fit).

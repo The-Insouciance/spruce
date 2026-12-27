@@ -67,6 +67,8 @@ typedef struct SpTheme {
     float padding;          /* default panel padding */
     float gap;              /* default spacing */
     float focus_ring_width;
+    float header_height;    /* height of the window header bar
+                               (sp_header_create / the default header); 0 -> 40 */
 
     /* Fonts. NULL entries are filled with built-in embedded fonts when the
      * UI is created. */

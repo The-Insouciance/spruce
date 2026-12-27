@@ -26,7 +26,8 @@ The core never includes Vulkan, Metal or OS headers.
 - **Built-in widgets**: box/row/column/panel/grid, label, button (default,
   primary, ghost, danger, toggle), checkbox, radio buttons and radio group,
   switch, slider, progress bar, single-line text input, search bar, color
-  picker (square or circular), spinner and scroll container.
+  picker (square or circular), spinner, scroll container and a window header
+  bar (`sp_header_create` - draggable custom title bar chrome).
 - **Text**: TrueType via vendored `stb_truetype`, UTF-8, word wrapping, font
   rasterization into a shared R8 glyph atlas. Default UI fonts (Inter and
   JetBrains Mono subsets) are embedded at build time.
@@ -321,6 +322,9 @@ sp_node_clear_shadow(node);
 | Constructor | Signals (beyond base signals) |
 |---|---|
 | `sp_box_create`, `sp_row_create`, `sp_column_create`, `sp_panel_create` | — |
+| `sp_header_create(parent)` | — (window chrome: drag moves the window, double-click
+  toggles maximize via the window attached with `sp_ui_set_window()`; its presence
+  suppresses the app layer's default header) |
 | `sp_grid_create(parent, columns)` | — (equal tracks, gaps via `sp_grid_set_gaps`, spans via `sp_node_set_grid_span`) |
 | `sp_label_create(parent, text)` | — |
 | `sp_button_create(parent, text)` | `pressed`, `toggled` (bool, toggle mode) |
@@ -472,6 +476,39 @@ and `SP_BUTTON_DANGER` (uses the `danger`/`danger_hover` colors and the
 `danger_text` label color; custom themes may leave `danger_text` zeroed to
 get the built-in white).
 
+### Header bars (window chrome)
+
+Spruce apps draw their own title bar instead of the native one. The pieces:
+
+- **Default header** — `sp_app_create()` installs one automatically unless the
+  app builds its own bar: centered window title (follows
+  `sp_window_set_title()`), minimize/maximize/close buttons on the right, drag
+  anywhere on the bar to move the window, double-click to maximize. The mode
+  is chosen with `SpAppDesc.header`: `SP_APP_HEADER_AUTO` (default) installs
+  it only when no `SP_NODE_HEADER` exists after the first frame — sources
+  cannot be scanned at compile time, so "did the developer build a header?"
+  is a runtime check on the built tree — and `SP_APP_HEADER_NONE` never
+  installs one.
+- **Compile-time opt-out** — build the application with
+  `SPRUCE_NO_DEFAULT_HEADER` defined to make `SP_APP_HEADER_AUTO` behave like
+  `SP_APP_HEADER_NONE`.
+- **Custom header** — `sp_header_create(parent)` creates the bar as a regular
+  node: a themed surface of `theme.header_height` spanning the parent's
+  width. Fill it like any row (title label, buttons, tabs). Dragging and
+  double-click work through the window attached with
+  `sp_ui_set_window(ui, win)` (the app layer calls it; custom loops should
+  too, otherwise window actions no-op). Its presence is what suppresses the
+  default bar.
+- **Window plumbing** — the app layer switches the window to client-drawn
+  decorations when a header is wanted (`sp_window_set_custom_decorations`):
+  Wayland asks for xdg-decoration CLIENT mode, Windows swaps to a borderless
+  style with edge-resize zones, macOS makes the titlebar transparent with the
+  title hidden (traffic lights stay). `sp_window_begin_move()` starts a
+  pointer-driven move for header drags, `sp_window_is_maximized()` /
+  `sp_window_get_title()` round out the state custom chrome needs. Raw
+  `sp_window_create()` users who draw their own header opt in by calling
+  these themselves.
+
 ## Rendering contract (Vulkan and Metal backends)
 
 `sp_ui_get_frame(ui, pixel_scale)` returns an `SpFrame` with the draw list,
@@ -521,16 +558,21 @@ the layer is installed.
   content scale, software key repeat (repeat_info + focus-entry seeding),
   zxdg_decoration_v1 server-side decoration request, output/seat hotplug
   (registry global_remove), window ops (iconify/maximize/fullscreen), and a
-  prepare_read/poll/read_events event loop with protocol-error reporting.
+  prepare_read/poll/read_events event loop with protocol-error reporting,
+  and client-side decoration mode (`sp_window_set_custom_decorations`) for
+  header-bar apps, plus `sp_window_begin_move` (xdg_toplevel.move with the
+  active press serial) for dragging them.
   Known gap: IME (zwp_text_input_v3) is not implemented yet — plain UTF-8
   text events only.
 - **macOS** (`src/platform/macos/`): AppKit window with a CAMetalLayer-backed
   content view, full NSEvent translation (mouse/scroll/keyboard/text with
   UTF-8 composition), `backingScaleFactor` for sharp Retina output (with
   `SP_EVENT_SCALE` on backing changes), window ops (miniaturize/zoom/
-  fullscreen), standard app menu. Known gap: IME (`NSTextInputClient`) is not
-  implemented yet, so CJK input methods do not compose — same functional gap
-  as Wayland.
+  fullscreen), custom-header support (transparent full-size-content titlebar
+  with hidden title text; traffic lights stay; dragging via
+  `sp_window_begin_move`), and the standard app menu. Known gap: IME
+  (`NSTextInputClient`) is not implemented yet, so CJK input methods do not
+  compose — same functional gap as Wayland.
 - **Windows** (`src/platform/win32/`): plain Win32 (user32) window and message
   loop feeding the same `SpEvent` stream, rendered with the Vulkan renderer
   via `VK_KHR_win32_surface`. Per-Monitor V2 DPI awareness (resolved at
@@ -543,8 +585,12 @@ the layer is installed.
   UTF-8, Control chords treated as shortcuts. `SetCapture` keeps drags feeding
   pointer moves outside the client area, `TrackMouseEvent` drives
   enter/leave, fullscreen is a borderless monitor-rect toggle, and window ops
-  (iconify/maximize/fullscreen) mirror the other backends. Known gap: IME
-  (Imm32) is not implemented yet — same functional gap as the other backends.
+  (iconify/maximize/fullscreen) mirror the other backends. Custom-header
+  support: `sp_window_set_custom_decorations` switches to a borderless
+  WS_POPUP style (client size preserved) with WM_NCHITTEST edge-resize zones,
+  and `sp_window_begin_move` runs the system caption-drag loop. Known gap:
+  IME (Imm32) is not implemented yet — same functional gap as the other
+  backends.
 
 ## Roadmap
 

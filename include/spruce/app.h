@@ -32,6 +32,29 @@ extern "C" {
 
 typedef struct SpApp SpApp;
 
+/* Header bar mode for SpAppDesc.header. The default bar is client-drawn
+ * chrome: centered window title, minimize/maximize/close buttons, drag to
+ * move, double-click to maximize. C sources cannot scan app code at compile
+ * time, so "did the developer build their own header?" is checked at runtime
+ * instead: with SP_APP_HEADER_AUTO the default bar is installed only when no
+ * sp_header_create() bar exists after the first frame. Compile the
+ * application with SPRUCE_NO_DEFAULT_HEADER defined to make AUTO behave like
+ * NONE (a true compile-time opt-out). */
+typedef enum SpAppHeaderMode {
+    SP_APP_HEADER_AUTO = 0, /* default header unless the app draws its own
+                               sp_header_create() bar; the macro
+                               SPRUCE_NO_DEFAULT_HEADER turns this into NONE */
+    SP_APP_HEADER_NONE = 1  /* never install a default header */
+} SpAppHeaderMode;
+
+/* What AUTO compiles down to (SP_APP_HEADER_NONE when the application is
+ * built with SPRUCE_NO_DEFAULT_HEADER, SP_APP_HEADER_AUTO otherwise). */
+#ifdef SPRUCE_NO_DEFAULT_HEADER
+#define SP_APP_HEADER_DEFAULT SP_APP_HEADER_NONE
+#else
+#define SP_APP_HEADER_DEFAULT SP_APP_HEADER_AUTO
+#endif
+
 /* Application description. Zeroed fields fall back to defaults; `desc` may
  * itself be NULL. */
 typedef struct SpAppDesc {
@@ -39,6 +62,10 @@ typedef struct SpAppDesc {
     uint32_t width;       /* logical window width;  0 -> 940               */
     uint32_t height;      /* logical window height; 0 -> 660               */
     const SpTheme *theme; /* UI theme; NULL -> default dark theme          */
+    /* Header bar mode (see SpAppHeaderMode); 0 = SP_APP_HEADER_DEFAULT.
+     * Non-NONE modes also switch the window to client-drawn decorations so
+     * the header replaces the native title bar. */
+    int header;
     /* Observe raw platform events the moment they arrive, before the next
      * frame consumes them (optional; see sp_ui_set_event_listener()). */
     void (*event_listener)(const SpEvent *ev, void *ud);

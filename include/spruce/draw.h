@@ -34,13 +34,19 @@ SP_API void sp_painter_pop_clip(SpPainter *p);
 /* Draw list: backend-agnostic output consumed by renderers (e.g. Vulkan).   */
 /*                                                                           */
 /* A vertex color is packed RGBA8: r | g<<8 | b<<16 | a<<24.                 */
-/* Shape vertices describe a quad containing a rounded box SDF:              */
+/* Shape vertices describe a quad containing either a rounded box SDF or a */
+/* circular arc SDF:                                                         */
 /*   (x, y)      quad corner in logical coords                               */
 /*   (lx, ly)    corner relative to the shape center                         */
-/*   (hx, hy)    shape half extents (without shadow/AA padding)              */
+/*   (hx, hy)    shape half extents (without shadow/AA padding); for an arc  */
+/*               (kind = 1) hx is the outer circle radius                    */
 /*   color       fill top color; color2 fill bottom color (vertical grad)    */
-/*   border_color / border  outline color and width                          */
+/*   border_color / border  outline color and width; for an arc, border is   */
+/*               the ring thickness                                          */
 /*   radius      corner radius; softness > 0 = blurred shadow (quad expanded)*/
+/*   kind        0 = rounded box, 1 = circular arc                           */
+/*   start_angle / sweep_angle  arc start (clockwise from +x, radians) and   */
+/*               angular span                                                */
 /* Text vertices are textured quads sampling the R8 coverage atlas.          */
 /* ------------------------------------------------------------------------- */
 
@@ -54,7 +60,10 @@ typedef struct SpShapeVertex {
     float radius;
     float softness;
     float border;
-} SpShapeVertex; /* 48 bytes */
+    float kind;
+    float start_angle;
+    float sweep_angle;
+} SpShapeVertex; /* 60 bytes */
 
 typedef struct SpTextVertex {
     float x, y;

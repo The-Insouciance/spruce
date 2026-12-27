@@ -103,7 +103,7 @@ dumps on any machine with plain Python.
 - Same core → same `SpFrame`/`SpDrawList` bytes on both platforms (the parity
   scene freezes animations with dt = 0, uses no randomness, and the embedded
   fonts are identical).
-- Same vertex layouts (`SpShapeVertex` 48 B / `SpTextVertex` 20 B, u32
+- Same vertex layouts (`SpShapeVertex` 60 B / `SpTextVertex` 20 B, u32
   indices), same attribute normalization (`R8G8B8A8_UNORM` ↔
   `UChar4Normalized`).
 - Same pipeline state: straight-alpha blending (srcAlpha / oneMinusSrcAlpha

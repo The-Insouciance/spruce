@@ -23,6 +23,9 @@ struct ShapeIn {
     float  a_radius       [[attribute(6)]];
     float  a_softness     [[attribute(7)]];
     float  a_border       [[attribute(8)]];
+    float  a_kind         [[attribute(9)]];
+    float  a_start_angle  [[attribute(10)]];
+    float  a_sweep_angle  [[attribute(11)]];
 };
 
 struct ShapeOut {
@@ -36,6 +39,9 @@ struct ShapeOut {
     float  v_softness     [[user(locn6)]];
     float  v_border       [[user(locn7)]];
     float  v_pixel_scale  [[user(locn8)]];
+    float  v_kind         [[user(locn9)]];
+    float  v_start_angle  [[user(locn10)]];
+    float  v_sweep_angle  [[user(locn11)]];
 };
 
 vertex ShapeOut ui_shape_vert(ShapeIn in [[stage_in]],
@@ -53,5 +59,8 @@ vertex ShapeOut ui_shape_vert(ShapeIn in [[stage_in]],
     o.v_softness = in.a_softness;
     o.v_border = in.a_border;
     o.v_pixel_scale = pc.pixel_scale;
+    o.v_kind = in.a_kind;
+    o.v_start_angle = in.a_start_angle;
+    o.v_sweep_angle = in.a_sweep_angle;
     return o;
 }

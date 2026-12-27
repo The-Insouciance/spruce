@@ -403,12 +403,15 @@ atlas, logical size, pixel scale and clear color.
 
 `SpDrawList` stores:
 
-- **Shape vertices** (`SpShapeVertex`, 48 bytes): quads describing a rounded
-  box SDF. The fragment shader computes the signed distance from
-  `(lx, ly)` to a rounded box of half-extents `(hx, hy)`; `color`/`color2` give
-  a vertical fill gradient; `border_color`/`border` give an outline (outer
-  coverage minus inner); `softness > 0` produces a blurred shadow over the
-  expanded quad. Alpha is straight (non-premultiplied).
+- **Shape vertices** (`SpShapeVertex`, 60 bytes): quads describing a rounded
+  box SDF (`kind == 0`) or a circular arc band (`kind == 1`). For a rounded
+  box, the fragment shader computes the signed distance from `(lx, ly)` to a
+  box of half-extents `(hx, hy)`; `color`/`color2` give a vertical fill
+  gradient; `border_color`/`border` give an outline (outer coverage minus
+  inner); `softness > 0` produces a blurred shadow over the expanded quad.
+  For an arc, `hx` is the outer radius, `border` is the band thickness, and
+  `start_angle`/`sweep_angle` (radians, clockwise from +x) select the filled
+  span. Alpha is straight (non-premultiplied).
 - **Text vertices** (`SpTextVertex`, 20 bytes): textured quads with UVs into
   the R8 atlas; coverage multiplies the vertex color alpha.
 - **Commands** (`SpDrawCmd`): pipeline (`SP_PIPELINE_SHAPE` / `SP_PIPELINE_TEXT`),

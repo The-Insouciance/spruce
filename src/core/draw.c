@@ -93,6 +93,9 @@ void sp__shape_quad(SpPainter *p, SpRect r, float pad, float radius, float softn
         v->radius = radius;
         v->softness = softness;
         v->border = border_width;
+        v->kind = 0.0f;
+        v->start_angle = 0.0f;
+        v->sweep_angle = 0.0f;
     }
     l->shape_vertex_count += 4;
     uint32_t ib = l->shape_index_count;
@@ -136,6 +139,9 @@ void sp__shape_triangle(SpPainter *p, SpVec2 a, SpColor ca, SpVec2 b, SpColor cb
         v->radius = 0.0f;
         v->softness = 0.0f;
         v->border = 0.0f;
+        v->kind = 0.0f;
+        v->start_angle = 0.0f;
+        v->sweep_angle = 0.0f;
     }
     l->shape_vertex_count += 3;
     uint32_t ib = l->shape_index_count;
@@ -144,6 +150,57 @@ void sp__shape_triangle(SpPainter *p, SpVec2 a, SpColor ca, SpVec2 b, SpColor cb
     l->shape_indices[ib + 2] = base + 2;
     l->shape_index_count += 3;
     cmd->index_count += 3;
+}
+
+/* Circular arc band rendered by the shape shader's arc mode. The quad spans
+ * the arc's bounding box centered on the circle center; `rect` is normally a
+ * square whose half-extent is the outer radius. */
+void sp__shape_arc(SpPainter *p, SpRect rect, float start_angle, float sweep_angle,
+                   float thickness, SpColor color) {
+    if (rect.w <= 0.0f || rect.h <= 0.0f || sweep_angle <= 1e-4f ||
+        thickness <= 0.0f || color.a <= 0.0f)
+        return;
+    if (sweep_angle > 2.0f * SP_PI) sweep_angle = 2.0f * SP_PI;
+    SpDrawList *l = p->list;
+    if (!grow_array((void **)&l->shape_vertices, &l->shape_vertex_capacity,
+                    l->shape_vertex_count + 4, sizeof(SpShapeVertex)) ||
+        !grow_array((void **)&l->shape_indices, &l->shape_index_capacity,
+                    l->shape_index_count + 6, sizeof(uint32_t)))
+        return;
+    SpDrawCmd *cmd = sp__draw_cmd(l, SP_PIPELINE_SHAPE, p->clip);
+    if (!cmd) return;
+
+    float hx = rect.w * 0.5f, hy = rect.h * 0.5f;
+    float cx = rect.x + hx, cy = rect.y + hy;
+    float outer = sp__min(hx, hy);
+    uint32_t packed = sp_color_pack(color);
+
+    float offs[4][2] = { { -hx, -hy }, { hx, -hy }, { hx, hy }, { -hx, hy } };
+    uint32_t base = l->shape_vertex_count;
+    for (int i = 0; i < 4; i++) {
+        SpShapeVertex *v = &l->shape_vertices[base + (uint32_t)i];
+        v->x = cx + offs[i][0];
+        v->y = cy + offs[i][1];
+        v->lx = offs[i][0];
+        v->ly = offs[i][1];
+        v->hx = outer;
+        v->hy = outer;
+        v->color = packed;
+        v->color2 = packed;
+        v->border_color = 0;
+        v->radius = 0.0f;
+        v->softness = 0.0f;
+        v->border = thickness;
+        v->kind = 1.0f;
+        v->start_angle = start_angle;
+        v->sweep_angle = sweep_angle;
+    }
+    l->shape_vertex_count += 4;
+    uint32_t ib = l->shape_index_count;
+    uint32_t idx[6] = { base, base + 1, base + 2, base, base + 2, base + 3 };
+    memcpy(&l->shape_indices[ib], idx, sizeof(idx));
+    l->shape_index_count += 6;
+    cmd->index_count += 6;
 }
 
 void sp__draw_add_text_quad(SpDrawList *list, SpRect clip, const SpTextVertex verts[4]) {

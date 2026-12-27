@@ -147,7 +147,9 @@ SP_API void sp_color_picker_set_color_no_signal(SpNode *picker, SpColor color);
 SP_API SpColor sp_color_picker_get_color(const SpNode *picker);
 
 /* ---- Spinner ------------------------------------------------------------- */
-/* Non-interactive loading indicator; animates continuously while visible. */
+/* Non-interactive loading indicator; draws a thick track ring with a
+ * rounded-end accent arc that grows to 225 degrees and then chases itself
+ * back to the start. Animates continuously while visible and enabled. */
 SP_API SpNode *sp_spinner_create(SpNode *parent);
 
 /* ---- Scroll container ---------------------------------------------------- */

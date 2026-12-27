@@ -18,6 +18,8 @@
 #define SP_SCROLL_STEP 56.0f
 #define SP_CARET_PERIOD 1.0
 #define SP_CARET_VISIBLE 0.6
+#define SP_SPINNER_PERIOD 1.1
+#define SP_SPINNER_TAIL_START (225.0f / 360.0f)
 #define SP_CHECKBOX_BOX 18.0f
 #define SP_CHECKBOX_GAP 8.0f
 #define SP_RADIO_SIZE 18.0f
@@ -299,6 +301,10 @@ void sp__shape_quad(SpPainter *p, SpRect shape_rect, float pad, float radius,
  * disabled internally; vertex colors are interpolated across the triangle. */
 void sp__shape_triangle(SpPainter *p, SpVec2 a, SpColor ca, SpVec2 b, SpColor cb,
                         SpVec2 c, SpColor cc);
+/* Circular arc band (kind = 1) covering `rect`; angles are radians measured
+ * clockwise on screen from +x. `thickness` is the band width. */
+void sp__shape_arc(SpPainter *p, SpRect rect, float start_angle, float sweep_angle,
+                   float thickness, SpColor color);
 
 /* signal.c */
 uint32_t sp__signal_emit(SpNode *node, const char *name, SpSignalData data);

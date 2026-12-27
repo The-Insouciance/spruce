@@ -1770,20 +1770,61 @@ static void test_spinner(void) {
     CHECK(sp__hit_test(ui, r.x + r.w * 0.5f, r.y + r.h * 0.5f) == NULL);
     CHECK(sp_ui_is_animating(ui));
     CHECK(sp_ui_next_timeout_ms(ui) == 0);
-    CHECK(sp_ui_draw_list(ui)->shape_vertex_count >= 32);
+
+    /* At time zero only the thick track ring is drawn (one rounded-box quad). */
+    const SpDrawList *dl = sp_ui_draw_list(ui);
+    CHECK(dl->shape_vertex_count == 4);
+    const SpShapeVertex *ring = &dl->shape_vertices[0];
+    CHECK(ring->kind == 0.0f);
+    CHECK_NEAR(ring->radius, 12.0f, 1e-3);
+    CHECK_NEAR(ring->border, 3.84f, 1e-3);
+    float thickness = ring->border;
+    uint32_t track_color = ring->border_color;
 
     float t0 = sp_ui_time(ui);
-    sp_ui_frame(ui, 400, 300, 0.1f);
-    CHECK_NEAR(sp_ui_time(ui) - t0, 0.1f, 1e-6);
+    const float step = SP_SPINNER_PERIOD * 0.125f; /* dt is clamped to 0.25s */
+
+    /* When the leading end reaches 225 degrees from the top (-pi/2), the
+     * trailing end starts moving; until then the arc grows from the top. */
+    for (int i = 0; i < 5; i++) sp_ui_frame(ui, 400, 300, step);
+    CHECK_NEAR(sp_ui_time(ui) - t0, SP_SPINNER_PERIOD * SP_SPINNER_TAIL_START, 1e-5);
     CHECK(sp_ui_is_animating(ui));
     CHECK(sp_ui_next_timeout_ms(ui) == 0);
+    dl = sp_ui_draw_list(ui);
+    CHECK(dl->shape_vertex_count == 8);
+    const SpShapeVertex *arc = &dl->shape_vertices[4];
+    CHECK(arc->kind == 1.0f);
+    CHECK_NEAR(arc->hx, 12.0f, 1e-3);
+    CHECK_NEAR(arc->border, thickness, 1e-4);
+    CHECK_NEAR(arc->start_angle, -SP_PI * 0.5f, 1e-3);
+    CHECK_NEAR(arc->sweep_angle, 5.0f * SP_PI * 0.25f, 1e-3);
+    CHECK((arc->color >> 24) == 255u);
+    CHECK(arc->color != track_color);
 
-    /* Disabled spinner still paints but stops driving animation. */
+    /* After 315 degrees both ends are moving; the trailing end chases the
+     * leading end so the sweep shrinks and the arc slides clockwise. */
+    for (int i = 0; i < 2; i++) sp_ui_frame(ui, 400, 300, step);
+    dl = sp_ui_draw_list(ui);
+    CHECK(dl->shape_vertex_count == 8);
+    arc = &dl->shape_vertices[4];
+    CHECK_NEAR(arc->start_angle, SP_PI * 5.0f / 6.0f, 1e-3);
+    CHECK_NEAR(arc->sweep_angle, SP_PI * 5.0f / 12.0f, 1e-3);
+
+    /* One full cycle returns to the bare track ring at the starting point. */
+    sp_ui_frame(ui, 400, 300, step);
+    dl = sp_ui_draw_list(ui);
+    CHECK(dl->shape_vertex_count == 4);
+
+    /* Disabled spinner still paints (faded) but stops driving animation. */
+    sp_ui_frame(ui, 400, 300, SP_SPINNER_PERIOD * 0.125f);
     sp_node_set_enabled(sp, false);
     sp_ui_frame(ui, 400, 300, 0);
     CHECK(!sp_ui_is_animating(ui));
     CHECK(sp_ui_next_timeout_ms(ui) == -1);
-    CHECK(sp_ui_draw_list(ui)->shape_vertex_count >= 32);
+    dl = sp_ui_draw_list(ui);
+    CHECK(dl->shape_vertex_count == 8);
+    CHECK((dl->shape_vertices[0].border_color >> 24) < (track_color >> 24));
+    CHECK((dl->shape_vertices[4].color >> 24) < 255u);
 
     sp_node_set_enabled(sp, true);
     sp_ui_frame(ui, 400, 300, 0);

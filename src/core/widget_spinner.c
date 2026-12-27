@@ -1,4 +1,11 @@
-/* Spruce - Spinner widget: continuously animated loading indicator */
+/* Spruce - Spinner widget: continuously animated loading indicator
+ *
+ * A thick hollow ring (theme track) is overlapped by a rounded-end accent arc
+ * of the same thickness. The leading end starts at the top and sweeps
+ * clockwise; once it reaches 225 degrees the trailing end also starts moving
+ * and accelerates around the ring, so both rounded ends meet back at the top
+ * exactly as the leading end completes one revolution. The accent then
+ * disappears and the cycle repeats from the top. */
 #include "internal.h"
 
 SpNode *sp_spinner_create(SpNode *parent) {
@@ -15,25 +22,32 @@ void sp__spinner_paint(SpNode *n, SpPainter *p, SpUi *ui) {
     SpRect r = n->rect;
     if (r.w <= 0.0f || r.h <= 0.0f) return;
 
+    float diameter = sp__min(r.w, r.h);
+    float outer = diameter * 0.5f;
+    float thickness = sp__min(sp__max(2.0f, diameter * 0.16f), outer * 0.75f);
+    if (outer <= 0.0f || thickness <= 0.0f) return;
+
     float cx = r.x + r.w * 0.5f;
     float cy = r.y + r.h * 0.5f;
-    float radius = sp__min(r.w, r.h) * 0.5f;
-    float dot_r = sp__max(1.5f, radius * 0.20f);
-    float orbit = sp__max(0.0f, radius - dot_r);
-    const int dots = 8;
-    double phase = fmod((double)ui->time * 0.9, 1.0);
-    if (phase < 0.0) phase += 1.0;
+    SpRect ring = { cx - outer, cy - outer, diameter, diameter };
     float fade = enabled ? 1.0f : 0.4f;
 
-    for (int i = 0; i < dots; i++) {
-        float a = (float)i / (float)dots * 2.0f * SP_PI - SP_PI * 0.5f;
-        float x = cx + cosf(a) * orbit;
-        float y = cy + sinf(a) * orbit;
-        float rel = (float)((i / (double)dots - phase));
-        rel -= floorf(rel);
-        float alpha = 0.15f + 0.85f * rel;
-        SpColor c = sp_color_alpha(th->accent, th->accent.a * alpha * fade);
-        SpRect dr = { x - dot_r, y - dot_r, dot_r * 2.0f, dot_r * 2.0f };
-        sp_painter_fill(p, dr, dot_r, c);
-    }
+    SpColor track = th->track;
+    track.a *= fade;
+    sp_painter_outline(p, ring, outer, track, thickness);
+
+    double phase = fmod((double)ui->time / (double)SP_SPINNER_PERIOD, 1.0);
+    if (phase < 0.0) phase += 1.0;
+    float t = (float)phase;
+    const float tail_start = SP_SPINNER_TAIL_START;
+    float head = 2.0f * SP_PI * t;
+    float tail = 0.0f;
+    if (t > tail_start)
+        tail = 2.0f * SP_PI * (t - tail_start) / (1.0f - tail_start);
+    float sweep = head - tail;
+    float start = -SP_PI * 0.5f + tail;
+
+    SpColor accent = th->accent;
+    accent.a *= fade;
+    sp__shape_arc(p, ring, start, sweep, thickness, accent);
 }

@@ -819,7 +819,7 @@ static bool create_graphics_pipeline(SpVkRenderer *r, VkPipeline *out, const uin
 static bool create_pipelines(SpVkRenderer *r) {
     if (!create_pipeline_layout(r)) return false;
 
-    VkVertexInputAttributeDescription shape_attrs[9];
+    VkVertexInputAttributeDescription shape_attrs[12];
     memset(shape_attrs, 0, sizeof(shape_attrs));
     const VkFormat f2 = VK_FORMAT_R32G32_SFLOAT;
     const VkFormat f1 = VK_FORMAT_R32_SFLOAT;
@@ -833,10 +833,13 @@ static bool create_pipelines(SpVkRenderer *r) {
     shape_attrs[6] = (VkVertexInputAttributeDescription){ 6, 0, f1, (uint32_t)offsetof(SpShapeVertex, radius) };
     shape_attrs[7] = (VkVertexInputAttributeDescription){ 7, 0, f1, (uint32_t)offsetof(SpShapeVertex, softness) };
     shape_attrs[8] = (VkVertexInputAttributeDescription){ 8, 0, f1, (uint32_t)offsetof(SpShapeVertex, border) };
+    shape_attrs[9] = (VkVertexInputAttributeDescription){ 9, 0, f1, (uint32_t)offsetof(SpShapeVertex, kind) };
+    shape_attrs[10] = (VkVertexInputAttributeDescription){ 10, 0, f1, (uint32_t)offsetof(SpShapeVertex, start_angle) };
+    shape_attrs[11] = (VkVertexInputAttributeDescription){ 11, 0, f1, (uint32_t)offsetof(SpShapeVertex, sweep_angle) };
     if (!create_graphics_pipeline(r, &r->pipe_shape, spv_ui_shape_vert,
                                   sizeof(spv_ui_shape_vert), spv_ui_shape_frag,
                                   sizeof(spv_ui_shape_frag), (uint32_t)sizeof(SpShapeVertex),
-                                  shape_attrs, 9))
+                                  shape_attrs, 12))
         return false;
 
     VkVertexInputAttributeDescription text_attrs[3];

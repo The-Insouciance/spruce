@@ -9,6 +9,9 @@ layout(location = 5) in vec4 a_border_color;
 layout(location = 6) in float a_radius;
 layout(location = 7) in float a_softness;
 layout(location = 8) in float a_border;
+layout(location = 9) in float a_kind;
+layout(location = 10) in float a_start_angle;
+layout(location = 11) in float a_sweep_angle;
 
 layout(push_constant) uniform ShapePushConstants {
     vec2 logical_size;
@@ -25,6 +28,9 @@ layout(location = 5) out float v_radius;
 layout(location = 6) out float v_softness;
 layout(location = 7) out float v_border;
 layout(location = 8) out float v_pixel_scale;
+layout(location = 9) out float v_kind;
+layout(location = 10) out float v_start_angle;
+layout(location = 11) out float v_sweep_angle;
 
 void main() {
     vec2 ndc = a_pos / pc.logical_size * 2.0 - 1.0;
@@ -38,4 +44,7 @@ void main() {
     v_softness = a_softness;
     v_border = a_border;
     v_pixel_scale = pc.pixel_scale;
+    v_kind = a_kind;
+    v_start_angle = a_start_angle;
+    v_sweep_angle = a_sweep_angle;
 }

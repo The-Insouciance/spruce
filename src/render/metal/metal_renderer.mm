@@ -2,7 +2,7 @@
  *
  * Structural mirror of src/render/vk/vk_renderer.c so both renderers stay
  * in lockstep:
- *   - same SpShapeVertex (48 B) / SpTextVertex (20 B) layouts as vertex data
+ *   - same SpShapeVertex (60 B) / SpTextVertex (20 B) layouts as vertex data
  *   - same index type (u32), same draw loop over SpDrawCmd with logical
  *     clip rectangles scaled to pixel scissor rects (floor/ceil + clamp)
  *   - same blending: srcAlpha / oneMinusSrcAlpha (rgb), one / oneMinusSrcAlpha
@@ -164,6 +164,15 @@ static MTLVertexDescriptor *shape_vertex_desc(void) {
     vd.attributes[8].format = MTLVertexFormatFloat;
     vd.attributes[8].offset = offsetof(SpShapeVertex, border);
     vd.attributes[8].bufferIndex = 0;
+    vd.attributes[9].format = MTLVertexFormatFloat;
+    vd.attributes[9].offset = offsetof(SpShapeVertex, kind);
+    vd.attributes[9].bufferIndex = 0;
+    vd.attributes[10].format = MTLVertexFormatFloat;
+    vd.attributes[10].offset = offsetof(SpShapeVertex, start_angle);
+    vd.attributes[10].bufferIndex = 0;
+    vd.attributes[11].format = MTLVertexFormatFloat;
+    vd.attributes[11].offset = offsetof(SpShapeVertex, sweep_angle);
+    vd.attributes[11].bufferIndex = 0;
     vd.layouts[0].stride = sizeof(SpShapeVertex);
     vd.layouts[0].stepFunction = MTLVertexStepFunctionPerVertex;
     return vd;

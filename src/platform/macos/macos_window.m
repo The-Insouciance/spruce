@@ -19,6 +19,9 @@
 #include "spruce/platform.h"
 #include "spruce/ui.h"
 
+/* SpUi layout and the backend-installed SpWindowOps table (sp_ui_set_window). */
+#include "../../core/internal.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>

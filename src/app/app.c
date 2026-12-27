@@ -286,7 +286,7 @@ bool sp_app_frame(SpApp *app, SpAppFrameFn frame, void *ud) {
      * over several frames are not double-chromed. */
     if (!app->header_checked) {
         app->header_checked = true;
-        if (app->header_mode == SP_APP_HEADER_AUTO && !find_header_node(ui->root))
+        if (app->header_mode == SP_APP_HEADER_AUTO && !find_header_node(sp_ui_root(ui)))
             sp_ui_install_default_header(ui, win);
     }
 

@@ -19,12 +19,14 @@ The core never includes Vulkan, Metal or OS headers.
   style, layout and signals work uniformly across all node types. No
   inheritance, no vtables.
 - **CSS-flex-lite layout**: row/column containers, auto/px/percent sizing,
-  grow, min/max, padding/margin/gap, alignment/justification, clipping and
-  scrolling containers.
-- **Built-in widgets**: box/row/column/panel, label, button (default, primary,
-  ghost, toggle), checkbox, radio buttons and radio group, switch, slider,
-  progress bar, single-line text input, search bar, color picker (square or
-  circular), spinner and scroll container.
+  flex-basis, grow, min/max, padding/margin/gap, alignment/justification,
+  clipping, scrolling containers and an equal-track **grid** with column
+  spans (`sp_grid_create`) that makes keypads, forms and dashboards a single
+  container.
+- **Built-in widgets**: box/row/column/panel/grid, label, button (default,
+  primary, ghost, danger, toggle), checkbox, radio buttons and radio group,
+  switch, slider, progress bar, single-line text input, search bar, color
+  picker (square or circular), spinner and scroll container.
 - **Text**: TrueType via vendored `stb_truetype`, UTF-8, word wrapping, font
   rasterization into a shared R8 glyph atlas. Default UI fonts (Inter and
   JetBrains Mono subsets) are embedded at build time.
@@ -33,6 +35,9 @@ The core never includes Vulkan, Metal or OS headers.
   that operation is still using the node.
 - **Renderer-agnostic output**: `sp_ui_frame()` produces an `SpDrawList` of
   indexed shape/text vertices with clip commands; any renderer can consume it.
+- **Testable headless core**: the whole tree runs without a GPU or window,
+  and `spruce/testing.h` adds find-by-name, synthetic clicks/keys/text, a
+  layout dump and a children-fit-inside-parent layout assertion.
 - **Application layer**: `sp_app_create()` / `sp_app_run()` own the window,
   renderer selection (Metal on macOS, Vulkan on Wayland/Win32), delta time,
   HiDPI content scale, Windows console/message-box handling and the frame
@@ -261,6 +266,10 @@ Layout is a compact flexbox-like system. Each node has:
 
 - `direction`: `SP_DIR_COLUMN` (default) or `SP_DIR_ROW`
 - `width`/`height`: `sp_auto()`, `sp_px(v)`, `sp_percent(p)`
+- `basis` (`sp_node_set_basis`): CSS-style flex-basis; replaces the node's
+  main-axis contribution before `grow` distribution. Basis 0 + grow 1 gives
+  every node an equal share of the free space regardless of content width
+  (equal keypad columns without the width = px(0) workaround)
 - `min_size`/`max_size`, `grow` (share free main-axis space)
 - `padding(l,t,r,b)`, `margin(l,t,r,b)`, `gap`
 - `align` (cross axis): START, CENTER, END, STRETCH
@@ -272,6 +281,25 @@ Widgets have sensible preferred sizes (buttons/inputs use theme
 
 `SP_NODE_SCROLL` clips its children, measures content, and scrolls on both
 axes with eased offsets. It handles wheel input plus draggable scrollbars.
+
+`SP_NODE_GRID` (`sp_grid_create(parent, columns)`) flows children into
+`columns` **equal-width tracks**, wrapping after the last column. Separate
+column/row gaps come from `sp_grid_set_gaps`; `sp_node_set_grid_span(child, n)`
+makes a child occupy `n` columns (spans that do not fit wrap early). Row
+heights follow the tallest child; children with `grow > 0` make their rows
+share leftover vertical space and the grid's `justify` distributes what
+remains. Children stretch to fill their cell unless they carry an explicit
+width/height (`align`/`justify` position those inside the cell):
+
+```c
+SpNode *keypad = sp_grid_create(root, 4);
+sp_grid_set_gaps(keypad, 8, 8);
+sp_node_set_grow(keypad, 1);
+sp_button_create(keypad, "7"); /* ... every key gets an equal cell ... */
+```
+
+Empty labels reserve one line of height, so a display line does not collapse
+between texts (no `" "` placeholder needed).
 
 ### Style overrides
 
@@ -293,6 +321,7 @@ sp_node_clear_shadow(node);
 | Constructor | Signals (beyond base signals) |
 |---|---|
 | `sp_box_create`, `sp_row_create`, `sp_column_create`, `sp_panel_create` | — |
+| `sp_grid_create(parent, columns)` | — (equal tracks, gaps via `sp_grid_set_gaps`, spans via `sp_node_set_grid_span`) |
 | `sp_label_create(parent, text)` | — |
 | `sp_button_create(parent, text)` | `pressed`, `toggled` (bool, toggle mode) |
 | `sp_checkbox_create(parent, text)` | `toggled` (bool) |
@@ -373,12 +402,41 @@ focus among focusable widgets; `ui->focus_visible` toggles focus rings (shown
 for keyboard navigation, hidden after pointer presses). Fonts are measured and
 glyphs rasterized lazily into `ui->atlas` during layout/paint.
 
+**Global shortcuts**: `sp_ui_set_event_listener()` observes raw events at
+feed time but cannot consume them. `sp_ui_set_shortcut_hook(ui, fn, ud)`
+instead runs when the queued event is processed, *before* focus dispatch;
+returning `true` swallows the event, so `Enter` can trigger an app-wide
+action without a focused button also handling it. Handlers run inside the
+frame and may mutate the tree safely.
+
+**Focus policy**: `sp_node_set_focus_on_click(node, false)` keeps a widget
+Tab-reachable but stops it from taking keyboard focus when clicked (standard
+desktop toolbar behavior; focus stays where it was). The default is `true`.
+
+**Numpad keys**: `SpKey` carries `SP_KEY_NUM_LOCK`, `SP_KEY_KP_0`...`KP_9` and
+`SP_KEY_KP_ADD/SUBTRACT/MULTIPLY/DIVIDE/DECIMAL/ENTER`, mapped by all three
+platform backends, distinct from the number row.
+
+**Window constraints**: `sp_window_set_min_size(win, w, h)` requests a minimum
+content size in logical units (Wayland xdg-toplevel, macOS `contentMinSize`,
+Win32 `WM_GETMINMAXINFO` plus an immediate clamp of the current size).
+
+**Headless testing** (`spruce/testing.h`, included by `spruce.h`):
+`sp_ui_find_node(ui, name)` / `sp_node_find_by_name(root, name)` search by
+`sp_node_set_name` names, `sp_ui_click(ui, node)` synthesizes a left click at
+`sp_node_center(node)`, `sp_ui_send_key` / `sp_ui_send_text` synthesize
+keyboard input (text splits between UTF-8 code points), `sp_ui_dump_layout`
+prints the laid-out tree and `sp_ui_check_layout` asserts that every visible
+child fits inside its parent (scroll/clip subtrees exempt).
+
 ### Fonts and text
 
 - `sp_font_load_file(ui, path, size)` and `sp_font_load_memory(...)` create
   fonts owned by the UI context.
-- Theme font slots (`font_body`, `font_bold`, `font_title`, `font_small`,
-  `font_mono`) default to built-in Inter / JetBrains Mono subsets.
+- Theme font slots (`font_body`, `font_bold`, `font_title`, `font_display`,
+  `font_small`, `font_mono`) default to built-in Inter / JetBrains Mono
+  subsets; `font_display` (32px semibold) serves display-heavy apps such as
+  calculators and clocks.
 - Text is UTF-8; labels support wrapping and three alignments.
 - The glyph atlas is single-channel R8 coverage (`SpAtlas`). Renderers upload
   `atlas->pixels` whenever `atlas->generation` changes.
@@ -395,6 +453,16 @@ glyphs rasterized lazily into `ui->atlas` during layout/paint.
 `sp_ui_theme(ui)` returns a mutable pointer (effective next frame);
 `sp_ui_set_theme(ui, &theme)` swaps the theme while keeping fonts for slots
 left `NULL`.
+
+Instead of copying colors, widgets can reference semantic roles:
+`sp_theme_color(&theme, SP_COLOR_TEXT_MUTED)` resolves any `SpColorRole`
+against a palette, and `sp_label_set_color_role(label, SP_COLOR_TEXT_MUTED)`
+makes a label re-resolve at paint time so theme switches apply automatically
+(no manual refresh). Setting an explicit color clears the role and vice versa.
+Buttons come in `SP_BUTTON_DEFAULT`, `SP_BUTTON_PRIMARY`, `SP_BUTTON_GHOST`
+and `SP_BUTTON_DANGER` (uses the `danger`/`danger_hover` colors and the
+`danger_text` label color; custom themes may leave `danger_text` zeroed to
+get the built-in white).
 
 ## Rendering contract (Vulkan and Metal backends)
 

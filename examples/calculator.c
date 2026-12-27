@@ -1,6 +1,17 @@
 /* Spruce calculator example: a simple four-function calculator built from
- * Spruce widgets. Keypad presses arrive through button "pressed" signals;
- * keyboard input is handled by observing raw platform events. */
+ * Spruce widgets. It also doubles as a tour of the layout/input/theme
+ * conveniences:
+ *   - the keypad is one sp_grid_create() (equal tracks, no per-row boxes and
+ *     no width = px(0) + grow trick),
+ *   - keyboard input goes through the consumable sp_ui_set_shortcut_hook()
+ *     so Enter maps to '=' without fighting a focused button,
+ *   - keys use sp_node_set_focus_on_click(false): clickable without stealing
+ *     keyboard focus,
+ *   - muted labels use color roles (sp_label_set_color_role) and follow
+ *     theme switches automatically,
+ *   - the display uses the theme's font_display slot, and the expression
+ *     line is an empty label (empty labels already reserve line height),
+ *   - the window declares a minimum size. */
 #include <spruce/app.h>
 
 #include <math.h>
@@ -33,7 +44,7 @@ static bool g_fullscreen;
 
 static void refresh_display(void) {
     if (g_display_label) sp_label_set_text(g_display_label, g_display);
-    if (g_expr_label) sp_label_set_text(g_expr_label, g_expr[0] ? g_expr : " ");
+    if (g_expr_label) sp_label_set_text(g_expr_label, g_expr); /* empty labels keep line height */
 }
 
 static void format_number(double value, char *buf, size_t size) {
@@ -278,9 +289,8 @@ static void on_theme(const SpSignal *sig, void *ud) {
     g_light_theme = !g_light_theme;
     SpTheme theme = g_light_theme ? sp_theme_light() : sp_theme_dark();
     sp_ui_set_theme(g_ui, &theme);
-    SpTheme *th = sp_ui_theme(g_ui);
-    if (g_expr_label) sp_label_set_color(g_expr_label, th->text_muted);
-    if (g_footer_label) sp_label_set_color(g_footer_label, th->text_muted);
+    /* muted labels follow the palette through their color role; nothing to
+     * refresh manually here */
     if (g_theme_button)
         sp_button_set_text(g_theme_button, g_light_theme ? "Dark theme" : "Light theme");
 }
@@ -291,7 +301,11 @@ static void on_quit(const SpSignal *sig, void *ud) {
     sp_window_request_close(g_window);
 }
 
-static void on_raw_event(const SpEvent *ev, void *ud) {
+/* Consumable app shortcuts, evaluated before widget/focus dispatch. Return
+ * true to swallow an event; keypad digits flow in through SP_EVENT_TEXT on
+ * every platform, while the numpad operator keysyms have no text mapping and
+ * are matched here as SP_KEY_KP_* codes. */
+static bool on_shortcut(const SpEvent *ev, void *ud) {
     (void)ud;
     if (ev->type == SP_EVENT_KEY_DOWN) {
         switch (ev->key.code) {
@@ -300,59 +314,65 @@ static void on_raw_event(const SpEvent *ev, void *ud) {
                 g_fullscreen = !g_fullscreen;
                 sp_window_set_fullscreen(g_window, g_fullscreen);
             }
-            break;
-        case SP_KEY_ENTER: {
-            if (ev->key.repeat) break;
-            /* A focused button consumes Enter itself; don't apply '=' too. */
+            return true;
+        case SP_KEY_ENTER:
+        case SP_KEY_KP_ENTER: {
+            if (ev->key.repeat) return true;
+            /* A Tab-focused button (Quit, a key) handles Enter itself. */
             SpNode *focus = sp_node_get_focus(g_ui);
-            if (focus && sp_node_get_type(focus) == SP_NODE_BUTTON) break;
+            if (focus && sp_node_get_type(focus) == SP_NODE_BUTTON) return false;
             calc_action("=");
-            break;
+            return true;
         }
         case SP_KEY_BACKSPACE:
             calc_action("DEL");
-            break;
+            return true;
         case SP_KEY_ESCAPE:
             calc_action("C");
-            break;
+            return true;
         case SP_KEY_DELETE:
-            if (ev->key.mods & (SP_MOD_CTRL | SP_MOD_SUPER)) calc_action("C");
-            break;
+            if (ev->key.mods & (SP_MOD_CTRL | SP_MOD_SUPER)) {
+                calc_action("C");
+                return true;
+            }
+            return false;
+        case SP_KEY_KP_ADD: calc_action("+"); return true;
+        case SP_KEY_KP_SUBTRACT: calc_action("-"); return true;
+        case SP_KEY_KP_MULTIPLY: calc_action("*"); return true;
+        case SP_KEY_KP_DIVIDE: calc_action("/"); return true;
         default:
-            break;
+            return false;
         }
     } else if (ev->type == SP_EVENT_TEXT) {
+        bool consumed = false;
         for (const char *p = ev->text.utf8; p && *p; p++) {
             char c = *p;
             char action[2] = { c, '\0' };
             if ((c >= '0' && c <= '9') || c == '.' || c == '+' || c == '-' ||
                 c == '*' || c == '/' || c == '%' || c == '=') {
                 calc_action(action);
+                consumed = true;
             } else if (c == 'c' || c == 'C') {
                 calc_action("C");
+                consumed = true;
             }
         }
+        return consumed;
     }
+    return false;
 }
 
 /* ---- UI construction ----------------------------------------------------- */
-static SpNode *keypad_row(SpNode *keypad) {
-    SpNode *row = sp_row_create(keypad);
-    sp_node_set_grow(row, 1.0f);
-    sp_node_set_gap(row, 8.0f);
-    sp_node_set_align(row, SP_ALIGN_STRETCH);
-    return row;
-}
-
-static void add_key(SpNode *row, const char *label, const char *action,
+static void add_key(SpNode *grid, const char *label, const char *action,
                     SpButtonVariant variant) {
-    SpNode *button = sp_button_create(row, label);
+    SpNode *button = sp_button_create(grid, label);
     sp_button_set_variant(button, variant);
-    sp_node_set_width(button, sp_px(0.0f));
+    /* Grid tracks give every key the same width; grow lets its row share
+     * extra vertical space. */
     sp_node_set_grow(button, 1.0f);
-    /* Keys are driven by the calculator's own keyboard shortcuts, so clicking
-     * a key must not leave focus on it and steal Enter from '='. */
-    sp_node_set_focusable(button, false);
+    /* Keys stay Tab-reachable but clicking must not move keyboard focus
+     * away from where it is (Enter belongs to '='). */
+    sp_node_set_focus_on_click(button, false);
     sp_signal_connect(button, SP_SIGNAL_PRESSED, on_key_pressed, (void *)action, NULL);
 }
 
@@ -391,56 +411,51 @@ static void build_ui(SpUi *ui) {
     sp_node_set_justify(display, SP_JUSTIFY_CENTER);
     sp_node_set_min_size(display, 0.0f, 104.0f);
 
-    g_expr_label = sp_label_create(display, " ");
+    g_expr_label = sp_label_create(display, "");
     sp_label_set_font(g_expr_label, th->font_small);
-    sp_label_set_color(g_expr_label, th->text_muted);
+    sp_label_set_color_role(g_expr_label, SP_COLOR_TEXT_MUTED);
     sp_label_set_align(g_expr_label, SP_TEXT_RIGHT);
 
     g_display_label = sp_label_create(display, "0");
-    sp_label_set_font(g_display_label, th->font_title);
+    sp_label_set_font(g_display_label, th->font_display);
     sp_label_set_align(g_display_label, SP_TEXT_RIGHT);
 
-    /* ---- keypad ---------------------------------------------------------- */
-    SpNode *keypad = sp_column_create(root);
-    sp_node_set_grow(keypad, 1.0f);
-    sp_node_set_gap(keypad, 8.0f);
-    sp_node_set_align(keypad, SP_ALIGN_STRETCH);
+    /* ---- keypad: one grid, four equal tracks ----------------------------- */
+    SpNode *keypad = sp_grid_create(root, 4);
+    sp_grid_set_gaps(keypad, 8.0f, 8.0f);
+    sp_node_set_grow(keypad, 1.0f); /* fill the remaining vertical space */
 
-    SpNode *row = keypad_row(keypad);
-    add_key(row, "C", "C", SP_BUTTON_DEFAULT);
-    add_key(row, "DEL", "DEL", SP_BUTTON_DEFAULT);
-    add_key(row, "%", "%", SP_BUTTON_DEFAULT);
-    add_key(row, "/", "/", SP_BUTTON_DEFAULT);
+    add_key(keypad, "C", "C", SP_BUTTON_DANGER);
+    add_key(keypad, "DEL", "DEL", SP_BUTTON_DEFAULT);
+    add_key(keypad, "%", "%", SP_BUTTON_DEFAULT);
+    add_key(keypad, "/", "/", SP_BUTTON_DEFAULT);
 
-    row = keypad_row(keypad);
-    add_key(row, "7", "7", SP_BUTTON_DEFAULT);
-    add_key(row, "8", "8", SP_BUTTON_DEFAULT);
-    add_key(row, "9", "9", SP_BUTTON_DEFAULT);
-    add_key(row, "*", "*", SP_BUTTON_DEFAULT);
+    add_key(keypad, "7", "7", SP_BUTTON_DEFAULT);
+    add_key(keypad, "8", "8", SP_BUTTON_DEFAULT);
+    add_key(keypad, "9", "9", SP_BUTTON_DEFAULT);
+    add_key(keypad, "*", "*", SP_BUTTON_DEFAULT);
 
-    row = keypad_row(keypad);
-    add_key(row, "4", "4", SP_BUTTON_DEFAULT);
-    add_key(row, "5", "5", SP_BUTTON_DEFAULT);
-    add_key(row, "6", "6", SP_BUTTON_DEFAULT);
-    add_key(row, "-", "-", SP_BUTTON_DEFAULT);
+    add_key(keypad, "4", "4", SP_BUTTON_DEFAULT);
+    add_key(keypad, "5", "5", SP_BUTTON_DEFAULT);
+    add_key(keypad, "6", "6", SP_BUTTON_DEFAULT);
+    add_key(keypad, "-", "-", SP_BUTTON_DEFAULT);
 
-    row = keypad_row(keypad);
-    add_key(row, "1", "1", SP_BUTTON_DEFAULT);
-    add_key(row, "2", "2", SP_BUTTON_DEFAULT);
-    add_key(row, "3", "3", SP_BUTTON_DEFAULT);
-    add_key(row, "+", "+", SP_BUTTON_DEFAULT);
+    add_key(keypad, "1", "1", SP_BUTTON_DEFAULT);
+    add_key(keypad, "2", "2", SP_BUTTON_DEFAULT);
+    add_key(keypad, "3", "3", SP_BUTTON_DEFAULT);
+    add_key(keypad, "+", "+", SP_BUTTON_DEFAULT);
 
-    row = keypad_row(keypad);
-    add_key(row, "+/-", "+/-", SP_BUTTON_DEFAULT);
-    add_key(row, "0", "0", SP_BUTTON_DEFAULT);
-    add_key(row, ".", ".", SP_BUTTON_DEFAULT);
-    add_key(row, "=", "=", SP_BUTTON_PRIMARY);
+    add_key(keypad, "+/-", "+/-", SP_BUTTON_DEFAULT);
+    add_key(keypad, "0", "0", SP_BUTTON_DEFAULT);
+    add_key(keypad, ".", ".", SP_BUTTON_DEFAULT);
+    add_key(keypad, "=", "=", SP_BUTTON_PRIMARY);
 
     /* ---- footer ---------------------------------------------------------- */
     g_footer_label = sp_label_create(
-        root, "Keys: 0-9  .  +  -  *  /  %  =  Enter  Backspace  Esc  F11");
+        root, "Keys: 0-9  .  +  -  *  /  %  =  Enter  Backspace  Esc  F11\n"
+              "Numpad: digits  +-*/  Enter;  keypad '.' also works");
     sp_label_set_font(g_footer_label, th->font_small);
-    sp_label_set_color(g_footer_label, th->text_muted);
+    sp_label_set_color_role(g_footer_label, SP_COLOR_TEXT_MUTED);
     sp_label_set_align(g_footer_label, SP_TEXT_CENTER);
     sp_label_set_wrap(g_footer_label, true);
 }
@@ -461,8 +476,10 @@ int main(void) {
     SpTheme theme = g_light_theme ? sp_theme_light() : sp_theme_dark();
     sp_ui_set_theme(g_ui, &theme);
 
-    sp_ui_set_event_listener(g_ui, on_raw_event, NULL);
+    sp_ui_set_shortcut_hook(g_ui, on_shortcut, NULL);
     build_ui(g_ui);
+    /* keep the keypad usable on small windows */
+    sp_window_set_min_size(g_window, 300, 460);
 
     sp_app_run(app, NULL, NULL);
     sp_app_destroy(app);

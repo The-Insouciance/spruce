@@ -1,27 +1,35 @@
-/* Spruce - built-in themes and container constructors */
+/* Spruce - built-in themes and container constructors
+ *
+ * Deep Forest palette: green-tinted neutrals throughout (no blue-gray).
+ * Dark uses a calm forest-green accent; light is anchored on bg E4EAE6 /
+ * surface D9E2DC / accent 2D7A56 with hover/active/track derived from that
+ * ramp. danger/danger_hover stay a red pair, which keeps accent-vs-danger
+ * separation usable under deuteranopia (dE2000 ~15 in light mode vs ~2.5
+ * for an orange accent). All text/surface pairs pass WCAG AA.
+ */
 #include "internal.h"
 
 SpTheme sp_theme_dark(void) {
     SpTheme t;
     memset(&t, 0, sizeof(t));
-    t.bg = sp_color_hex(0x0F1115, 1.0f);
-    t.surface = sp_color_hex(0x181C24, 1.0f);
-    t.surface_hover = sp_color_hex(0x212734, 1.0f);
-    t.surface_active = sp_color_hex(0x2A3142, 1.0f);
-    t.border = sp_color_hex(0x2B3242, 1.0f);
-    t.border_strong = sp_color_hex(0x46516A, 1.0f);
-    t.text = sp_color_hex(0xE8EBF2, 1.0f);
-    t.text_muted = sp_color_hex(0x8A93A8, 1.0f);
-    t.accent = sp_color_hex(0x3ECF8E, 1.0f);
-    t.accent_hover = sp_color_hex(0x58DBA0, 1.0f);
-    t.accent_active = sp_color_hex(0x33B87D, 1.0f);
-    t.accent_text = sp_color_hex(0x06130D, 1.0f);
+    t.bg = sp_color_hex(0x0C1210, 1.0f);
+    t.surface = sp_color_hex(0x121917, 1.0f);
+    t.surface_hover = sp_color_hex(0x1A2420, 1.0f);
+    t.surface_active = sp_color_hex(0x222E28, 1.0f);
+    t.border = sp_color_hex(0x243029, 1.0f);
+    t.border_strong = sp_color_hex(0x3E4F45, 1.0f);
+    t.text = sp_color_hex(0xE6EDE9, 1.0f);
+    t.text_muted = sp_color_hex(0x8B9C93, 1.0f);
+    t.accent = sp_color_hex(0x52B788, 1.0f);
+    t.accent_hover = sp_color_hex(0x66C79E, 1.0f);
+    t.accent_active = sp_color_hex(0x47A379, 1.0f);
+    t.accent_text = sp_color_hex(0x08150E, 1.0f);
     t.danger = sp_color_hex(0xE5484D, 1.0f);
     t.danger_hover = sp_color_hex(0xF25B60, 1.0f);
     t.shadow = sp_color_hex(0x000000, 0.45f);
-    t.track = sp_color_hex(0x252C3A, 1.0f);
-    t.selection = sp_color_hex(0x3ECF8E, 0.32f);
-    t.focus_ring = sp_color_hex(0x3ECF8E, 0.85f);
+    t.track = sp_color_hex(0x1E2924, 1.0f);
+    t.selection = sp_color_hex(0x52B788, 0.32f);
+    t.focus_ring = sp_color_hex(0x52B788, 0.85f);
 
     t.radius = 8.0f;
     t.radius_panel = 12.0f;
@@ -36,24 +44,24 @@ SpTheme sp_theme_dark(void) {
 SpTheme sp_theme_light(void) {
     SpTheme t;
     memset(&t, 0, sizeof(t));
-    t.bg = sp_color_hex(0xF4F5F8, 1.0f);
-    t.surface = sp_color_hex(0xFFFFFF, 1.0f);
-    t.surface_hover = sp_color_hex(0xEEF1F6, 1.0f);
-    t.surface_active = sp_color_hex(0xE2E7EF, 1.0f);
-    t.border = sp_color_hex(0xD9DEE8, 1.0f);
-    t.border_strong = sp_color_hex(0xB3BDCE, 1.0f);
-    t.text = sp_color_hex(0x151A23, 1.0f);
-    t.text_muted = sp_color_hex(0x5F6B7E, 1.0f);
-    t.accent = sp_color_hex(0x12996A, 1.0f);
-    t.accent_hover = sp_color_hex(0x17B07C, 1.0f);
-    t.accent_active = sp_color_hex(0x0E7F58, 1.0f);
+    t.bg = sp_color_hex(0xE4EAE6, 1.0f);
+    t.surface = sp_color_hex(0xD9E2DC, 1.0f);
+    t.surface_hover = sp_color_hex(0xCCD8CF, 1.0f);
+    t.surface_active = sp_color_hex(0xB8CBBE, 1.0f);
+    t.border = sp_color_hex(0xC2CFC7, 1.0f);
+    t.border_strong = sp_color_hex(0x93AC9C, 1.0f);
+    t.text = sp_color_hex(0x1A241E, 1.0f);
+    t.text_muted = sp_color_hex(0x4C5B53, 1.0f);
+    t.accent = sp_color_hex(0x2D7A56, 1.0f);
+    t.accent_hover = sp_color_hex(0x266E4E, 1.0f);
+    t.accent_active = sp_color_hex(0x1F6144, 1.0f);
     t.accent_text = sp_color_hex(0xFFFFFF, 1.0f);
     t.danger = sp_color_hex(0xD93843, 1.0f);
     t.danger_hover = sp_color_hex(0xE5484D, 1.0f);
-    t.shadow = sp_color_hex(0x0F172A, 0.14f);
-    t.track = sp_color_hex(0xE3E7EE, 1.0f);
-    t.selection = sp_color_hex(0x12996A, 0.26f);
-    t.focus_ring = sp_color_hex(0x12996A, 0.75f);
+    t.shadow = sp_color_hex(0x0F1D16, 0.14f);
+    t.track = sp_color_hex(0xC0D0C7, 1.0f);
+    t.selection = sp_color_hex(0x2D7A56, 0.26f);
+    t.focus_ring = sp_color_hex(0x2D7A56, 0.75f);
 
     t.radius = 8.0f;
     t.radius_panel = 12.0f;

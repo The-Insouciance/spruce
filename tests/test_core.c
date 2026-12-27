@@ -2257,8 +2257,8 @@ static void test_theme_and_fonts_swap(void) {
     CHECK(th->font_body != NULL);
     /* light theme bg differs from dark */
     SpTheme dark = sp_theme_dark();
-    CHECK_NEAR(dark.bg.r, 0x0F / 255.0f, 1e-4);
-    CHECK(light.bg.r > 0.9f);
+    CHECK_NEAR(dark.bg.r, 0x0C / 255.0f, 1e-4);
+    CHECK(light.bg.r > 0.85f);
 
     SpNode *badge = sp_label_create(sp_ui_root(ui), "Theme");
     sp_label_set_color(badge, sp_color_hex(0xFF0000, 1.0f));
@@ -2269,7 +2269,7 @@ static void test_theme_and_fonts_swap(void) {
 
     SpTheme dark2 = sp_theme_dark();
     sp_ui_set_theme(ui, &dark2);
-    CHECK_NEAR(sp_ui_theme(ui)->bg.r, 0x0F / 255.0f, 1e-4);
+    CHECK_NEAR(sp_ui_theme(ui)->bg.r, 0x0C / 255.0f, 1e-4);
     CHECK(sp_ui_theme(ui)->font_body != NULL);
     sp_ui_frame(ui, 400, 300, 0);
     CHECK(sp_ui_draw_list(ui)->text_vertex_count > 0);

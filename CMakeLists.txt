@@ -58,6 +58,7 @@ set(SPRUCE_CORE_SOURCES
     src/core/paint.c
     src/core/ui.c
     src/core/widgets.c
+    src/core/theme_system.c
     src/core/widget_label.c
     src/core/widget_button.c
     src/core/widget_checkbox.c
@@ -88,6 +89,14 @@ target_include_directories(spruce
 if(NOT MSVC)
     target_compile_options(spruce PRIVATE -Wall -Wextra -Wpedantic)
     target_link_libraries(spruce PUBLIC m)
+endif()
+if(APPLE)
+    # theme_system.c reads the OS color scheme via CoreFoundation
+    find_library(FW_COREFOUNDATION CoreFoundation)
+    target_link_libraries(spruce PUBLIC ${FW_COREFOUNDATION})
+elseif(WIN32)
+    # theme_system.c reads it from the registry
+    target_link_libraries(spruce PUBLIC advapi32)
 endif()
 
 if(SPRUCE_BUILD_TESTS)

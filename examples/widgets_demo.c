@@ -175,7 +175,8 @@ static void build_ui(SpUi *ui) {
     SpNode *header_buttons = sp_row_create(header);
     sp_node_set_gap(header_buttons, 8.0f);
     sp_node_set_align(header_buttons, SP_ALIGN_CENTER);
-    g_theme_button = sp_button_create(header_buttons, "Light theme");
+    g_theme_button = sp_button_create(header_buttons,
+                                      g_light_theme ? "Dark theme" : "Light theme");
     sp_button_set_variant(g_theme_button, SP_BUTTON_GHOST);
     sp_signal_connect(g_theme_button, SP_SIGNAL_PRESSED, on_theme, NULL, NULL);
     SpNode *quit_btn = sp_button_create(header_buttons, "Quit");
@@ -307,6 +308,13 @@ int main(void) {
 
     g_window = sp_app_window(app);
     g_ui = sp_app_ui(app);
+
+    /* Follow the OS color-scheme preference on startup (the theme button
+     * keeps toggling between the built-ins afterwards). */
+    g_light_theme = !sp_system_prefers_dark();
+    SpTheme theme = g_light_theme ? sp_theme_light() : sp_theme_dark();
+    sp_ui_set_theme(g_ui, &theme);
+
     sp_ui_set_event_listener(g_ui, on_raw_event, NULL);
     build_ui(g_ui);
 

@@ -52,6 +52,14 @@ typedef struct SpTheme {
 SP_API SpTheme sp_theme_dark(void);
 SP_API SpTheme sp_theme_light(void);
 
+/* True when the OS color-scheme preference is dark. Reads the XDG desktop
+ * portal on Linux, the Personalize registry key on Windows and
+ * NSGlobalDomain on macOS; falls back to dark when nothing can be read. */
+SP_API bool sp_system_prefers_dark(void);
+
+/* Built-in theme matching the OS color-scheme preference. */
+SP_API SpTheme sp_theme_from_system(void);
+
 #ifdef __cplusplus
 }
 #endif

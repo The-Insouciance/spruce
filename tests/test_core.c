@@ -2276,6 +2276,18 @@ static void test_theme_and_fonts_swap(void) {
     sp_ui_destroy(ui);
 }
 
+static void test_theme_from_system(void) {
+    /* Whatever the OS reports (or fails to report), the answer must be
+     * one of the built-in themes, and consistent with the boolean form. */
+    SpTheme sys = sp_theme_from_system();
+    SpTheme dark = sp_theme_dark();
+    SpTheme light = sp_theme_light();
+    bool is_dark = memcmp(&sys, &dark, sizeof(SpTheme)) == 0;
+    bool is_light = memcmp(&sys, &light, sizeof(SpTheme)) == 0;
+    CHECK(is_dark || is_light);
+    CHECK(sp_system_prefers_dark() == is_dark);
+}
+
 static void test_utf8_text_input(void) {
     SpUi *ui = sp_ui_create(NULL);
     SpNode *root = sp_ui_root(ui);
@@ -2465,6 +2477,7 @@ int main(void) {
     RUN(test_programmatic_focus_callback_destroys_target);
     RUN(test_programmatic_radio_callback_destroys_target);
     RUN(test_theme_and_fonts_swap);
+    RUN(test_theme_from_system);
     RUN(test_utf8_text_input);
     RUN(test_event_queued_in_handler_waits);
     RUN(test_idle_ui_wakes_for_queued_event);

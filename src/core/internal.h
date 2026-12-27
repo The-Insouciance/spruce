@@ -54,8 +54,10 @@ typedef struct SpStyleProps {
 
 typedef struct SpLayoutProps {
     SpDim width, height;
+    SpDim basis;     /* flex-basis for the parent's main axis (AUTO = unset) */
     float min_w, min_h, max_w, max_h;
     float grow;
+    uint32_t grid_span; /* columns occupied inside an SP_NODE_GRID parent */
     float pad[4];    /* left, top, right, bottom */
     float margin[4]; /* left, top, right, bottom */
     float gap;
@@ -206,6 +208,10 @@ struct SpNode {
             float drag_start_offset, drag_start_pointer;
             float drag_start_offset_x, drag_start_pointer_x;
         } scroll;
+        struct {
+            uint32_t columns;   /* >= 1 */
+            float col_gap, row_gap;
+        } grid;
     } data;
 };
 

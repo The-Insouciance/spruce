@@ -106,3 +106,40 @@ SpNode *sp_panel_create(SpNode *parent) {
     sp__finalize_type_defaults(n);
     return n;
 }
+
+SpNode *sp_grid_create(SpNode *parent, uint32_t columns) {
+    if (!parent) return NULL;
+    SpNode *n = sp__node_alloc(parent->ui, SP_NODE_GRID, parent);
+    if (!n) return NULL;
+    n->data.grid.columns = columns < 1 ? 1 : columns;
+    n->layout.align = SP_ALIGN_STRETCH;
+    n->layout.justify = SP_JUSTIFY_START;
+    sp__finalize_type_defaults(n);
+    return n;
+}
+
+void sp_grid_set_columns(SpNode *grid, uint32_t columns) {
+    if (!grid || grid->type != SP_NODE_GRID) return;
+    grid->data.grid.columns = columns < 1 ? 1 : columns;
+    sp__node_mark_dirty(grid->ui);
+}
+
+uint32_t sp_grid_get_columns(const SpNode *grid) {
+    return (grid && grid->type == SP_NODE_GRID && grid->data.grid.columns > 0)
+               ? grid->data.grid.columns : 1;
+}
+
+void sp_grid_set_gaps(SpNode *grid, float column_gap, float row_gap) {
+    if (!grid || grid->type != SP_NODE_GRID) return;
+    grid->data.grid.col_gap = column_gap < 0.0f ? 0.0f : column_gap;
+    grid->data.grid.row_gap = row_gap < 0.0f ? 0.0f : row_gap;
+    sp__node_mark_dirty(grid->ui);
+}
+
+float sp_grid_get_column_gap(const SpNode *grid) {
+    return (grid && grid->type == SP_NODE_GRID) ? grid->data.grid.col_gap : 0.0f;
+}
+
+float sp_grid_get_row_gap(const SpNode *grid) {
+    return (grid && grid->type == SP_NODE_GRID) ? grid->data.grid.row_gap : 0.0f;
+}

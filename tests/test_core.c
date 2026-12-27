@@ -496,6 +496,149 @@ static void test_layout_grow_percent_minmax(void) {
     sp_ui_destroy(ui);
 }
 
+static void test_layout_grid(void) {
+    /* scenario 1: 4 equal tracks, column/row gaps, wrapping */
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *grid = sp_grid_create(sp_ui_root(ui), 4);
+    sp_node_set_size(grid, sp_px(300), sp_auto());
+    sp_grid_set_gaps(grid, 10, 8);
+    CHECK(sp_grid_get_columns(grid) == 4);
+    CHECK_NEAR(sp_grid_get_column_gap(grid), 10, 1e-4);
+    CHECK_NEAR(sp_grid_get_row_gap(grid), 8, 1e-4);
+    SpNode *cells[8];
+    for (int i = 0; i < 8; i++) {
+        cells[i] = sp_box_create(grid);
+        sp_node_set_height(cells[i], sp_px(20));
+    }
+    sp_ui_frame(ui, 400, 300, 0);
+
+    float track = (300.0f - 3.0f * 10.0f) / 4.0f; /* 67.5 */
+    for (int i = 0; i < 8; i++) {
+        SpRect r = sp_node_get_rect(cells[i]);
+        int col = i % 4, row = i / 4;
+        CHECK_NEAR(r.x, col * (track + 10.0f), 1e-3);
+        CHECK_NEAR(r.w, track, 1e-3);       /* auto width fills the cell */
+        CHECK_NEAR(r.h, 20, 1e-3);
+        CHECK_NEAR(r.y, row * (20.0f + 8.0f), 1e-3);
+    }
+    SpRect gr = sp_node_get_rect(grid);
+    CHECK_NEAR(gr.w, 300, 1e-4);
+    CHECK_NEAR(gr.h, 2 * 20.0f + 8.0f, 1e-3); /* two auto rows + row gap */
+    sp_ui_destroy(ui);
+
+    /* scenario 2: spans, including a span that wraps to the next row */
+    SpUi *ui2 = sp_ui_create(NULL);
+    SpNode *g2 = sp_grid_create(sp_ui_root(ui2), 4);
+    sp_node_set_size(g2, sp_px(300), sp_auto());
+    SpNode *a = sp_box_create(g2);
+    sp_node_set_height(a, sp_px(10));
+    SpNode *b = sp_box_create(g2);
+    sp_node_set_height(b, sp_px(10));
+    SpNode *wide = sp_box_create(g2);
+    sp_node_set_height(wide, sp_px(10));
+    sp_node_set_grid_span(wide, 2);
+    SpNode *overflow = sp_box_create(g2);
+    sp_node_set_height(overflow, sp_px(10));
+    sp_node_set_grid_span(overflow, 2);
+    sp_ui_frame(ui2, 400, 300, 0);
+    float track2 = 300.0f / 4.0f; /* 75, no gaps in this grid */
+    /* track = 75 (no gaps): a@0, b@1, wide spans cols 2..3, overflow wraps */
+    SpRect wr = sp_node_get_rect(wide);
+    CHECK_NEAR(wr.x, 2.0f * track2, 1e-3);
+    CHECK_NEAR(wr.w, 2.0f * track2, 1e-3);
+    SpRect orr = sp_node_get_rect(overflow);
+    CHECK_NEAR(orr.x, 0, 1e-3);
+    CHECK_NEAR(orr.y, 10, 1e-3); /* second row, no row gap set */
+    CHECK_NEAR(orr.w, 2.0f * track2, 1e-3);
+    sp_ui_destroy(ui2);
+
+    /* scenario 3: growing rows share extra height; children fill the row */
+    SpUi *ui3 = sp_ui_create(NULL);
+    SpNode *grid3 = sp_grid_create(sp_ui_root(ui3), 2);
+    sp_node_set_size(grid3, sp_px(100), sp_px(100));
+    sp_grid_set_gaps(grid3, 0, 4);
+    SpNode *ga = sp_button_create(grid3, "a");
+    sp_node_set_grow(ga, 1.0f);
+    SpNode *gb = sp_button_create(grid3, "b");
+    sp_node_set_grow(gb, 1.0f);
+    SpNode *gc = sp_button_create(grid3, "c");
+    sp_node_set_grow(gc, 1.0f);
+    SpNode *gd = sp_button_create(grid3, "d");
+    sp_node_set_grow(gd, 1.0f);
+    sp_ui_frame(ui3, 400, 300, 0);
+    SpRect ra = sp_node_get_rect(ga);
+    SpRect rb = sp_node_get_rect(gb);
+    SpRect rc = sp_node_get_rect(gc);
+    SpRect rd = sp_node_get_rect(gd);
+    CHECK_NEAR(ra.h, 48, 1e-3); /* (100 - 4) / 2 */
+    CHECK_NEAR(rb.h, 48, 1e-3);
+    CHECK_NEAR(rc.h, 48, 1e-3);
+    CHECK_NEAR(rd.h, 48, 1e-3);
+    CHECK_NEAR(ra.y, 0, 1e-3);
+    CHECK_NEAR(rb.y, 0, 1e-3);
+    CHECK_NEAR(rc.y, 48 + 4, 1e-3);
+    CHECK_NEAR(rd.y, 48 + 4, 1e-3);
+    CHECK_NEAR(ra.w, 50, 1e-3);
+    CHECK_NEAR(rb.x, 50, 1e-3);
+    sp_ui_destroy(ui3);
+}
+
+static void test_layout_basis(void) {
+    /* scenario 1: the keypad recipe — basis 0 + grow 1 gives equal columns
+     * regardless of label width (DEL is wider than 7) */
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *row = sp_row_create(sp_ui_root(ui));
+    sp_node_set_size(row, sp_px(240), sp_px(36));
+    SpNode *del = sp_button_create(row, "DEL");
+    sp_node_set_basis(del, sp_px(0));
+    sp_node_set_grow(del, 1);
+    SpNode *seven = sp_button_create(row, "7");
+    sp_node_set_basis(seven, sp_px(0));
+    sp_node_set_grow(seven, 1);
+    sp_ui_frame(ui, 400, 300, 0);
+    CHECK_NEAR(sp_node_get_rect(del).w, 120, 1e-3);
+    CHECK_NEAR(sp_node_get_rect(seven).w, 120, 1e-3);
+    CHECK_NEAR(sp_node_get_rect(seven).x, 120, 1e-3);
+    CHECK(sp_node_get_basis(del).kind == SP_DIM_PX);
+    CHECK_NEAR(sp_node_get_basis(del).value, 0, 1e-4);
+    CHECK(sp_node_get_basis(row).kind == SP_DIM_AUTO); /* unset by default */
+    sp_ui_destroy(ui);
+
+    /* scenario 2: basis without grow fixes the main-axis contribution */
+    SpUi *ui2 = sp_ui_create(NULL);
+    SpNode *row2 = sp_row_create(sp_ui_root(ui2));
+    sp_node_set_size(row2, sp_px(240), sp_px(30));
+    SpNode *fix = sp_box_create(row2);
+    sp_node_set_basis(fix, sp_px(50));
+    SpNode *norm = sp_box_create(row2);
+    sp_node_set_width(norm, sp_px(30));
+    sp_ui_frame(ui2, 400, 300, 0);
+    CHECK_NEAR(sp_node_get_rect(fix).w, 50, 1e-3);
+    CHECK_NEAR(sp_node_get_rect(norm).w, 30, 1e-3);
+    CHECK_NEAR(sp_node_get_rect(norm).x, 50, 1e-3);
+    sp_ui_destroy(ui2);
+
+    /* scenario 3: column direction — basis applies to height */
+    SpUi *ui3 = sp_ui_create(NULL);
+    SpNode *col = sp_column_create(sp_ui_root(ui3));
+    sp_node_set_size(col, sp_px(60), sp_px(120));
+    SpNode *top = sp_box_create(col);
+    sp_node_set_basis(top, sp_px(0));
+    sp_node_set_grow(top, 1);
+    SpNode *bottom = sp_box_create(col);
+    sp_node_set_basis(bottom, sp_px(0));
+    sp_node_set_grow(bottom, 1);
+    sp_ui_frame(ui3, 400, 300, 0);
+    CHECK_NEAR(sp_node_get_rect(top).h, 60, 1e-3);
+    CHECK_NEAR(sp_node_get_rect(bottom).h, 60, 1e-3);
+    CHECK_NEAR(sp_node_get_rect(bottom).y, 60, 1e-3);
+
+    /* clearing back to AUTO restores preferred sizing */
+    sp_node_set_basis(top, sp_auto());
+    CHECK(sp_node_get_basis(top).kind == SP_DIM_AUTO);
+    sp_ui_destroy(ui3);
+}
+
 static void test_layout_align_justify(void) {
     SpUi *ui = sp_ui_create(NULL);
     SpNode *root = sp_ui_root(ui);
@@ -2636,6 +2779,8 @@ int main(void) {
     RUN(test_signal_payloads_public_emit);
     RUN(test_layout_column_padding_gap);
     RUN(test_layout_grow_percent_minmax);
+    RUN(test_layout_grid);
+    RUN(test_layout_basis);
     RUN(test_layout_align_justify);
     RUN(test_layout_margin_and_padding);
     RUN(test_layout_widget_sizes);

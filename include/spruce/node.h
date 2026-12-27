@@ -28,7 +28,8 @@ typedef enum SpNodeType {
     SP_NODE_SEARCH_BAR,  /* search field with icon and clear button */
     SP_NODE_COLOR_PICKER,/* square or circular color picker */
     SP_NODE_SWITCH,      /* animated on/off toggle switch */
-    SP_NODE_SPINNER      /* animated loading spinner */
+    SP_NODE_SPINNER,     /* animated loading spinner */
+    SP_NODE_GRID         /* equal-track grid: children flow into cells */
 } SpNodeType;
 
 typedef enum SpDirection {
@@ -125,6 +126,17 @@ SP_API void sp_node_set_height(SpNode *node, SpDim height);
 SP_API void sp_node_set_min_size(SpNode *node, float min_w, float min_h);
 SP_API void sp_node_set_max_size(SpNode *node, float max_w, float max_h);
 SP_API void sp_node_set_grow(SpNode *node, float grow);
+/* CSS-style flex-basis: the main-axis size a node contributes to its parent
+ * row/column before grow distributes leftover space (AUTO = unset, i.e. the
+ * resolved width/height/preferred size is used). sp_node_set_basis(node,
+ * sp_px(0)) plus grow 1.0 gives every node an equal share of the free space,
+ * regardless of its content width (equal keypad columns, form columns ...). */
+SP_API void sp_node_set_basis(SpNode *node, SpDim basis);
+SP_API SpDim sp_node_get_basis(const SpNode *node);
+/* Number of grid columns a node occupies when its parent is an SpNodeGrid
+ * (sp_grid_create); 1 = single cell. Clamped to the grid's column count. */
+SP_API void sp_node_set_grid_span(SpNode *node, uint32_t span);
+SP_API uint32_t sp_node_get_grid_span(const SpNode *node);
 SP_API void sp_node_set_clip(SpNode *node, bool clip);
 
 /* ---- Visual style overrides (unset fields fall back to the widget theme) - */

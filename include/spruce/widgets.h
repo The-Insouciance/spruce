@@ -35,6 +35,25 @@ SP_API SpNode *sp_column_create(SpNode *parent);  /* direction = COLUMN */
 /* Themed surface panel: background, border, radius and padding. */
 SP_API SpNode *sp_panel_create(SpNode *parent);
 
+/* ---- Grid ----------------------------------------------------------------- */
+/* Children flow left-to-right into `columns` equal-width tracks, wrapping to
+ * the next row after the last column (spans wrap early when they do not fit).
+ * Track widths are always equal: each column gets an equal share of the
+ * grid's content width minus the column gaps. Row heights follow the tallest
+ * child in the row; children with grow > 0 make their rows share leftover
+ * vertical space, and the grid's justify field distributes what remains
+ * (SP_JUSTIFY_START/CENTER/END/SPACE_BETWEEN). Children stretch to fill
+ * their cell unless they carry an explicit width/height; align positions
+ * them horizontally then (cross axis), justify vertically. Key pads, forms
+ * and dashboards reduce to one container. */
+SP_API SpNode *sp_grid_create(SpNode *parent, uint32_t columns);
+SP_API void sp_grid_set_columns(SpNode *grid, uint32_t columns);
+SP_API uint32_t sp_grid_get_columns(const SpNode *grid);
+/* Separate gaps between tracks (sp_node_set_gap() is unused by grids). */
+SP_API void sp_grid_set_gaps(SpNode *grid, float column_gap, float row_gap);
+SP_API float sp_grid_get_column_gap(const SpNode *grid);
+SP_API float sp_grid_get_row_gap(const SpNode *grid);
+
 /* ---- Label --------------------------------------------------------------- */
 SP_API SpNode *sp_label_create(SpNode *parent, const char *text);
 SP_API void sp_label_set_text(SpNode *label, const char *text);

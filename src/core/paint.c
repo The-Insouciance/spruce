@@ -88,6 +88,11 @@ void sp__paint_widget_bg(SpNode *n, SpPainter *p, SpUi *ui) {
     case SP_NODE_SCROLL:
         sp__scroll_paint_bg(n, p, ui);
         break;
+    case SP_NODE_GRID:
+        /* like a plain box: paint only style overrides */
+        sp__paint_styled_rect(n, p, n->rect, 0.0f, false, th->surface, th->surface,
+                              false, th->border, 0.0f);
+        break;
     default:
         break;
     }

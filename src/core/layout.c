@@ -26,6 +26,90 @@ static bool is_container(const SpNode *n) {
            n->type == SP_NODE_SCROLL;
 }
 
+/* ---- grid ---------------------------------------------------------------- */
+
+static void measure_node(SpUi *ui, SpNode *n, float avail_w, float avail_h);
+
+static uint32_t grid_span_of(const SpNode *c, uint32_t cols) {
+    uint32_t span = c->layout.grid_span ? c->layout.grid_span : 1;
+    return span > cols ? cols : span;
+}
+
+/* Bottom-up measure for an SP_NODE_GRID: children flow into `columns`
+ * equal-width tracks (wrapping after the last column), row heights follow
+ * the tallest child in each row. Columns contribute their resolved width
+ * split across the cells they span; the sums plus the gaps form the grid's
+ * preferred size. */
+static void measure_grid(SpUi *ui, SpNode *n, float avail_w, float avail_h,
+                         float *out_w, float *out_h) {
+    uint32_t cols = n->data.grid.columns > 0 ? n->data.grid.columns : 1;
+    float col_gap = n->data.grid.col_gap;
+    float row_gap = n->data.grid.row_gap;
+
+    float track_avail = avail_w >= SP_INF * 0.5f
+        ? SP_INF
+        : sp__max(0.0f, (avail_w - col_gap * (float)(cols - 1)) / (float)cols);
+
+    uint32_t max_rows = n->child_count ? n->child_count : 1;
+    float *col_max = (float *)calloc(cols, sizeof(float));
+    float *row_max = (float *)calloc(max_rows, sizeof(float));
+    if (!col_max || !row_max) {
+        free(col_max);
+        free(row_max);
+        *out_w = 0.0f;
+        *out_h = 0.0f;
+        return;
+    }
+
+    uint32_t col = 0, cur_row = 0;
+    for (uint32_t i = 0; i < n->child_count; i++) {
+        SpNode *c = n->children[i];
+        if (!sp__node_alive(c) || !c->visible) continue;
+        uint32_t span = grid_span_of(c, cols);
+        if (col + span > cols) {
+            col = 0;
+            cur_row++;
+        }
+
+        float ml = c->layout.margin[0], mt = c->layout.margin[1];
+        float mr = c->layout.margin[2], mb = c->layout.margin[3];
+        float cell_w = track_avail >= SP_INF * 0.5f
+            ? SP_INF
+            : track_avail * (float)span + col_gap * (float)(span - 1);
+        float ca_w = cell_w >= SP_INF * 0.5f ? SP_INF : sp__max(0.0f, cell_w - ml - mr);
+        float ca_h = avail_h >= SP_INF * 0.5f ? SP_INF : sp__max(0.0f, avail_h - mt - mb);
+        measure_node(ui, c, ca_w, ca_h);
+
+        float cw = resolve_dim(c->layout.width, c->pref_w, cell_w);
+        float ch = resolve_dim(c->layout.height, c->pref_h, avail_h);
+        cw = clamp_size(cw, c->layout.min_w, c->layout.max_w);
+        ch = clamp_size(ch, c->layout.min_h, c->layout.max_h);
+
+        float per_col = (cw + ml + mr) / (float)span;
+        for (uint32_t s = 0; s < span; s++)
+            if (per_col > col_max[col + s]) col_max[col + s] = per_col;
+        float need_h = ch + mt + mb;
+        if (cur_row < max_rows && need_h > row_max[cur_row]) row_max[cur_row] = need_h;
+
+        col += span;
+        if (col >= cols) {
+            col = 0;
+            cur_row++;
+        }
+    }
+
+    float w = 0.0f, h = 0.0f;
+    for (uint32_t cidx = 0; cidx < cols; cidx++) w += col_max[cidx];
+    uint32_t rows = cur_row + (col > 0 ? 1u : 0u);
+    for (uint32_t r = 0; r < rows && r < max_rows; r++) h += row_max[r];
+    if (cols > 1) w += col_gap * (float)(cols - 1);
+    if (rows > 1) h += row_gap * (float)(rows - 1);
+    free(col_max);
+    free(row_max);
+    *out_w = w;
+    *out_h = h;
+}
+
 /* ---- measure --------------------------------------------------------------- */
 
 static void measure_node(SpUi *ui, SpNode *n, float avail_w, float avail_h) {
@@ -58,7 +142,9 @@ static void measure_node(SpUi *ui, SpNode *n, float avail_w, float avail_h) {
 
     float content_w = 0.0f, content_h = 0.0f;
 
-    if (is_container(n)) {
+    if (n->type == SP_NODE_GRID) {
+        measure_grid(ui, n, content_avail_w, content_avail_h, &content_w, &content_h);
+    } else if (is_container(n)) {
         bool row = L->direction == SP_DIR_ROW;
         float main_total = 0.0f, cross_max = 0.0f;
         uint32_t count = 0;
@@ -74,6 +160,12 @@ static void measure_node(SpUi *ui, SpNode *n, float avail_w, float avail_h) {
 
             float cw = resolve_dim(c->layout.width, c->pref_w, content_avail_w);
             float ch = resolve_dim(c->layout.height, c->pref_h, content_avail_h);
+            if (c->layout.basis.kind != SP_DIM_AUTO) {
+                /* flex-basis replaces the main-axis contribution */
+                float b = resolve_dim(c->layout.basis, row ? c->pref_w : c->pref_h,
+                                      row ? content_avail_w : content_avail_h);
+                if (row) cw = b; else ch = b;
+            }
             cw = clamp_size(cw, c->layout.min_w, c->layout.max_w);
             ch = clamp_size(ch, c->layout.min_h, c->layout.max_h);
 
@@ -192,6 +284,12 @@ static void arrange_container(SpUi *ui, SpNode *n, SpRect content) {
 
         float base_w = resolve_dim(c->layout.width, c->pref_w, content.w);
         float base_h = resolve_dim(c->layout.height, c->pref_h, content.h);
+        if (c->layout.basis.kind != SP_DIM_AUTO) {
+            /* flex-basis replaces the main-axis base size before grow */
+            float b = resolve_dim(c->layout.basis, row ? c->pref_w : c->pref_h,
+                                  row ? content.w : content.h);
+            if (row) base_w = b; else base_h = b;
+        }
         if (row) {
             if (base_h == c->pref_h && c->layout.height.kind == SP_DIM_AUTO && L->align == SP_ALIGN_STRETCH)
                 base_h = content.h - it->mt - it->mb;
@@ -259,6 +357,143 @@ static void arrange_container(SpUi *ui, SpNode *n, SpRect content) {
         cursor += m_start + main_len + m_end + L->gap + extra;
     }
     free(items);
+}
+
+static void arrange_grid(SpUi *ui, SpNode *n, SpRect content) {
+    SpLayoutProps *L = &n->layout;
+    uint32_t cols = n->data.grid.columns > 0 ? n->data.grid.columns : 1;
+    float col_gap = n->data.grid.col_gap;
+    float row_gap = n->data.grid.row_gap;
+
+    uint32_t cap = 0;
+    for (uint32_t i = 0; i < n->child_count; i++)
+        if (sp__node_alive(n->children[i]) && n->children[i]->visible) cap++;
+    if (cap == 0) return;
+
+    typedef struct GridCell {
+        SpNode *c;
+        uint32_t col, row, span;
+    } GridCell;
+    GridCell *cells = (GridCell *)malloc((size_t)cap * sizeof(GridCell));
+    float *row_h = (float *)calloc(cap, sizeof(float));
+    float *row_grow = (float *)calloc(cap, sizeof(float));
+    if (!cells || !row_h || !row_grow) {
+        free(cells);
+        free(row_h);
+        free(row_grow);
+        return;
+    }
+
+    /* equal tracks: every column gets the same share of the content width */
+    float track_w = sp__max(0.0f, (content.w - col_gap * (float)(cols - 1)) / (float)cols);
+
+    uint32_t count = 0, col = 0, cur_row = 0;
+    for (uint32_t i = 0; i < n->child_count; i++) {
+        SpNode *c = n->children[i];
+        if (!sp__node_alive(c) || !c->visible) continue;
+        uint32_t span = grid_span_of(c, cols);
+        if (col + span > cols) {
+            col = 0;
+            cur_row++;
+        }
+        cells[count].c = c;
+        cells[count].col = col;
+        cells[count].row = cur_row;
+        cells[count].span = span;
+        count++;
+
+        float mt = c->layout.margin[1], mb = c->layout.margin[3];
+        float need = c->pref_h + mt + mb;
+        if (cur_row < cap && need > row_h[cur_row]) row_h[cur_row] = need;
+        if (cur_row < cap && c->layout.grow > row_grow[cur_row]) row_grow[cur_row] = c->layout.grow;
+
+        col += span;
+        if (col >= cols) {
+            col = 0;
+            cur_row++;
+        }
+    }
+    uint32_t rows = cur_row + (col > 0 ? 1u : 0u);
+    if (rows > cap) rows = cap;
+
+    float total_h = 0.0f, total_grow = 0.0f;
+    for (uint32_t r = 0; r < rows; r++) {
+        total_h += row_h[r];
+        total_grow += row_grow[r];
+    }
+    if (rows > 1) total_h += row_gap * (float)(rows - 1);
+
+    /* rows with growing children share the extra height; what remains is
+     * positioned by the grid's justify (its main axis stacks the rows) */
+    float free_h = content.h - total_h;
+    if (free_h > 0.0f && total_grow > 0.0f) {
+        for (uint32_t r = 0; r < rows; r++) {
+            if (row_grow[r] <= 0.0f) continue;
+            row_h[r] += free_h * (row_grow[r] / total_grow);
+        }
+        free_h = 0.0f;
+    }
+
+    float offset = 0.0f, extra = 0.0f;
+    switch (L->justify) {
+    case SP_JUSTIFY_CENTER: offset = free_h * 0.5f; break;
+    case SP_JUSTIFY_END: offset = free_h; break;
+    case SP_JUSTIFY_SPACE_BETWEEN:
+        if (rows > 1 && free_h > 0.0f) extra = free_h / (float)(rows - 1);
+        break;
+    case SP_JUSTIFY_START:
+    default: break;
+    }
+
+    float y = content.y + offset;
+    for (uint32_t r = 0; r < rows; r++) {
+        float cell_y = y;
+        float cell_h = row_h[r];
+        for (uint32_t i = 0; i < count; i++) {
+            if (cells[i].row != r) continue;
+            SpNode *c = cells[i].c;
+            float ml = c->layout.margin[0], mt = c->layout.margin[1];
+            float mr = c->layout.margin[2], mb = c->layout.margin[3];
+            float cell_x = content.x + (float)cells[i].col * (track_w + col_gap);
+            float cell_w = (float)cells[i].span * track_w + (float)(cells[i].span - 1) * col_gap;
+
+            float w, h, x, cy;
+            if (c->layout.width.kind != SP_DIM_AUTO) {
+                /* explicit width: placed inside the cell per align */
+                w = clamp_size(resolve_dim(c->layout.width, c->pref_w, content.w),
+                               c->layout.min_w, c->layout.max_w);
+                float span_avail = sp__max(0.0f, cell_w - ml - mr);
+                switch (L->align) {
+                case SP_ALIGN_CENTER: x = cell_x + ml + (span_avail - w) * 0.5f; break;
+                case SP_ALIGN_END: x = cell_x + cell_w - mr - w; break;
+                case SP_ALIGN_START:
+                case SP_ALIGN_STRETCH:
+                default: x = cell_x + ml; break;
+                }
+            } else {
+                w = clamp_size(cell_w - ml - mr, c->layout.min_w, c->layout.max_w);
+                x = cell_x + ml;
+            }
+            if (c->layout.height.kind != SP_DIM_AUTO) {
+                h = clamp_size(resolve_dim(c->layout.height, c->pref_h, content.h),
+                               c->layout.min_h, c->layout.max_h);
+                float span_avail = sp__max(0.0f, cell_h - mt - mb);
+                switch (L->justify) {
+                case SP_JUSTIFY_CENTER: cy = cell_y + mt + (span_avail - h) * 0.5f; break;
+                case SP_JUSTIFY_END: cy = cell_y + cell_h - mb - h; break;
+                default: cy = cell_y + mt; break;
+                }
+            } else {
+                h = clamp_size(cell_h - mt - mb, c->layout.min_h, c->layout.max_h);
+                cy = cell_y + mt;
+            }
+            arrange_node(ui, c, x, cy, w, h);
+        }
+        y += cell_h + row_gap + extra;
+    }
+    free(cells);
+    free(row_h);
+    free(row_grow);
 }
 
 static void arrange_scroll(SpUi *ui, SpNode *n, SpRect content) {
@@ -388,6 +623,8 @@ static void arrange_node(SpUi *ui, SpNode *n, float x, float y, float w, float h
 
     if (n->type == SP_NODE_SCROLL) {
         arrange_scroll(ui, n, sp__node_content_rect(n));
+    } else if (n->type == SP_NODE_GRID) {
+        arrange_grid(ui, n, sp__node_content_rect(n));
     } else if (is_container(n)) {
         arrange_container(ui, n, sp__node_content_rect(n));
     }

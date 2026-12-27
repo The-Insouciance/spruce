@@ -16,6 +16,8 @@ SpNode *sp__node_alloc(SpUi *ui, SpNodeType type, SpNode *parent) {
 
     n->layout.width = sp_auto();
     n->layout.height = sp_auto();
+    n->layout.basis = sp_auto();
+    n->layout.grid_span = 1;
     n->layout.min_w = 0.0f;
     n->layout.min_h = 0.0f;
     n->layout.max_w = SP_INF;
@@ -288,6 +290,7 @@ static void ensure_default_mouse_filter(SpNode *node) {
     if (node->mouse_filter_set) return;
     switch (node->type) {
     case SP_NODE_BOX:
+    case SP_NODE_GRID:
     case SP_NODE_LABEL:
     case SP_NODE_PROGRESS:
     case SP_NODE_RADIO_GROUP:
@@ -402,6 +405,22 @@ void sp_node_set_grow(SpNode *node, float grow) {
     if (!node) return;
     node->layout.grow = grow;
     sp__node_mark_dirty(node->ui);
+}
+void sp_node_set_basis(SpNode *node, SpDim basis) {
+    if (!node) return;
+    node->layout.basis = basis;
+    sp__node_mark_dirty(node->ui);
+}
+SpDim sp_node_get_basis(const SpNode *node) {
+    return node ? node->layout.basis : sp_auto();
+}
+void sp_node_set_grid_span(SpNode *node, uint32_t span) {
+    if (!node) return;
+    node->layout.grid_span = span < 1 ? 1 : span;
+    sp__node_mark_dirty(node->ui);
+}
+uint32_t sp_node_get_grid_span(const SpNode *node) {
+    return node ? node->layout.grid_span : 1;
 }
 void sp_node_set_clip(SpNode *node, bool clip) {
     if (!node) return;

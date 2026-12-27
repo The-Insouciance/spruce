@@ -2679,6 +2679,88 @@ static void test_font_display_and_empty_label(void) {
     sp_ui_destroy(ui2);
 }
 
+static void test_testing_helpers(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *col = sp_column_create(sp_ui_root(ui));
+    sp_node_set_name(col, "panel");
+    SpNode *btn = sp_button_create(col, "hit me");
+    sp_node_set_name(btn, "the-button");
+    SpNode *input = sp_text_input_create(col, "");
+    sp_node_set_name(input, "field");
+    sp_ui_frame(ui, 300, 300, 0);
+
+    /* find by name */
+    CHECK(sp_ui_find_node(ui, "the-button") == btn);
+    CHECK(sp_ui_find_node(ui, "field") == input);
+    CHECK(sp_node_find_by_name(col, "the-button") == btn);
+    CHECK(sp_ui_find_node(ui, "nope") == NULL);
+    CHECK(sp_ui_find_node(ui, "") == NULL);
+    CHECK(sp_ui_find_node(NULL, "x") == NULL);
+    SpVec2 center = sp_node_center(btn);
+    SpRect br = sp_node_get_rect(btn);
+    CHECK_NEAR(center.x, br.x + br.w * 0.5f, 1e-3);
+    CHECK_NEAR(center.y, br.y + br.h * 0.5f, 1e-3);
+
+    /* click drives a button without manual rect math */
+    ClickCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    sp_signal_connect(btn, SP_SIGNAL_PRESSED, on_pressed_sig, &ctx, NULL);
+    sp_signal_connect(btn, SP_SIGNAL_CLICKED, on_clicked_sig, &ctx, NULL);
+    CHECK(sp_ui_click(ui, btn));
+    sp_ui_frame(ui, 300, 300, 0);
+    CHECK(ctx.pressed == 1 && ctx.clicked == 1);
+    /* invisible nodes refuse to be clicked */
+    sp_node_set_visible(btn, false);
+    sp_ui_frame(ui, 300, 300, 0);
+    CHECK(!sp_ui_click(ui, btn));
+    sp_node_set_visible(btn, true);
+    sp_ui_frame(ui, 300, 300, 0);
+    CHECK(sp_ui_click(ui, btn));
+    sp_ui_frame(ui, 300, 300, 0); /* consume the click before touching focus */
+
+    /* text + keys reach a focused input, splitting on UTF-8 boundaries */
+    sp_node_grab_focus(input);
+    sp_ui_frame(ui, 300, 300, 0);
+    sp_ui_send_text(ui, "h\xc3\xa9llo");
+    sp_ui_send_key(ui, SP_KEY_ENTER, 0);
+    sp_ui_frame(ui, 300, 300, 0);
+    CHECK(strcmp(sp_text_input_get_text(input), "h\xc3\xa9llo") == 0);
+    /* 20 two-byte code points = 40 bytes > the 31-byte payload: the split
+     * must fall between code points, never inside one */
+    sp_ui_send_text(ui,
+                    "\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1"
+                    "\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1"
+                    "\xce\xb1\xce\xb1\xce\xb1\xce\xb1");
+    sp_ui_frame(ui, 300, 300, 0);
+    CHECK(strcmp(sp_text_input_get_text(input),
+                 "h\xc3\xa9llo\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1"
+                 "\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1\xce\xb1"
+                 "\xce\xb1\xce\xb1\xce\xb1\xce\xb1") == 0);
+
+    /* layout assertion: sane tree passes */
+    CHECK(sp_ui_check_layout(ui));
+    /* a fixed-width child in a narrower row overflows and is reported */
+    SpNode *row = sp_row_create(sp_ui_root(ui));
+    sp_node_set_width(row, sp_px(50));
+    SpNode *big = sp_box_create(row);
+    sp_node_set_size(big, sp_px(100), sp_px(10));
+    sp_ui_frame(ui, 300, 300, 0);
+    CHECK(!sp_ui_check_layout(ui));
+    /* scroll containers are exempt: their children intentionally overflow */
+    SpNode *scroll = sp_scroll_create(sp_ui_root(ui));
+    sp_node_set_size(scroll, sp_px(50), sp_px(50));
+    SpNode *inner = sp_box_create(scroll);
+    sp_node_set_size(inner, sp_px(120), sp_px(10));
+    sp_ui_frame(ui, 300, 300, 0);
+    CHECK(!sp_ui_check_layout(ui)); /* the big box is still there */
+    sp_node_destroy(row);
+    sp_ui_frame(ui, 300, 300, 0);
+    CHECK(sp_ui_check_layout(ui)); /* scroll child no longer fails the check */
+    /* dump runs and does not crash */
+    sp_ui_dump_layout(ui);
+    sp_ui_destroy(ui);
+}
+
 static void test_theme_from_system(void) {
     /* Whatever the OS reports (or fails to report), the answer must be
      * one of the built-in themes, and consistent with the boolean form. */
@@ -3035,6 +3117,7 @@ int main(void) {
     RUN(test_theme_and_fonts_swap);
     RUN(test_font_display_and_empty_label);
     RUN(test_theme_from_system);
+    RUN(test_testing_helpers);
     RUN(test_utf8_text_input);
     RUN(test_event_queued_in_handler_waits);
     RUN(test_idle_ui_wakes_for_queued_event);

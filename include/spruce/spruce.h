@@ -19,6 +19,7 @@
 #include "spruce/draw.h"
 #include "spruce/widgets.h"
 #include "spruce/ui.h"
+#include "spruce/testing.h"
 
 #define SP_VERSION_MAJOR 0
 #define SP_VERSION_MINOR 1

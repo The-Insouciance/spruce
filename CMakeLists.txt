@@ -58,6 +58,7 @@ set(SPRUCE_CORE_SOURCES
     src/core/paint.c
     src/core/ui.c
     src/core/widgets.c
+    src/core/testing.c
     src/core/theme_system.c
     src/core/widget_label.c
     src/core/widget_button.c

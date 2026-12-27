@@ -9,8 +9,10 @@
  *     keyboard focus,
  *   - muted labels use color roles (sp_label_set_color_role) and follow
  *     theme switches automatically,
- *   - the display uses the theme's font_display slot, and the expression
- *     line is an empty label (empty labels already reserve line height),
+ *   - the display keeps the theme's font_display typeface but draws it at an
+ *     arbitrary 48px via sp_node_set_font_size, the keypad grid gives every
+ *     key label a 20px override by inheritance, and the expression line is an
+ *     empty label (empty labels already reserve line height),
  *   - the window declares a minimum size. */
 #include <spruce/app.h>
 
@@ -418,12 +420,17 @@ static void build_ui(SpUi *ui) {
 
     g_display_label = sp_label_create(display, "0");
     sp_label_set_font(g_display_label, th->font_display);
+    /* same typeface as font_display, any size: glyphs are re-rasterized from
+     * the font's data on demand — no extra font files or theme slots needed */
+    sp_node_set_font_size(g_display_label, 48.0f);
     sp_label_set_align(g_display_label, SP_TEXT_RIGHT);
 
     /* ---- keypad: one grid, four equal tracks ----------------------------- */
     SpNode *keypad = sp_grid_create(root, 4);
     sp_grid_set_gaps(keypad, 8.0f, 8.0f);
     sp_node_set_grow(keypad, 1.0f); /* fill the remaining vertical space */
+    /* CSS-style inheritance: every key's internal label picks this up */
+    sp_node_set_font_size(keypad, 20.0f);
 
     add_key(keypad, "C", "C", SP_BUTTON_DANGER);
     add_key(keypad, "DEL", "DEL", SP_BUTTON_DEFAULT);

@@ -17,6 +17,7 @@ struct SpFont {
     SpUi *ui;
     stbtt_fontinfo info;
     unsigned char *data;
+    bool owns_data; /* derived fonts share the source's data */
     float pixel_size;
     float scale;
     float ascent, descent, line_height, baseline;
@@ -27,6 +28,13 @@ struct SpFont {
     uint32_t *map_keys; /* 0 = empty */
     uint32_t *map_vals;
     uint32_t map_cap;
+
+    /* cache of fonts derived from this one (sp_font_derive) */
+    struct {
+        float pixel_size;
+        SpFont *font;
+    } *derivs;
+    uint32_t deriv_count, deriv_cap;
 
     SpFont *next;
 };
@@ -232,24 +240,12 @@ size_t sp__utf8_next(const char *s, size_t len, size_t pos) {
 
 /* ---- font creation --------------------------------------------------------- */
 
-static SpFont *font_create(SpUi *ui, unsigned char *data, size_t size, float pixel_size) {
-    (void)size;
+/* Common metrics for a freshly created font over `data`. */
+static bool font_init_metrics(SpFont *f, unsigned char *data, float pixel_size) {
     if (pixel_size <= 0.0f) pixel_size = 15.0f;
-    SpFont *f = (SpFont *)calloc(1, sizeof(SpFont));
-    if (!f) {
-        free(data);
-        return NULL;
-    }
-    f->ui = ui;
-    f->data = data;
     f->pixel_size = pixel_size;
     int offset = stbtt_GetFontOffsetForIndex(data, 0);
-    if (offset < 0 || !stbtt_InitFont(&f->info, data, offset)) {
-        SP_ERROR("failed to parse font data");
-        free(data);
-        free(f);
-        return NULL;
-    }
+    if (offset < 0 || !stbtt_InitFont(&f->info, data, offset)) return false;
     f->scale = stbtt_ScaleForPixelHeight(&f->info, pixel_size);
     int a, d, gap;
     stbtt_GetFontVMetrics(&f->info, &a, &d, &gap);
@@ -258,7 +254,25 @@ static SpFont *font_create(SpUi *ui, unsigned char *data, size_t size, float pix
     f->baseline = floorf(f->ascent + 0.5f);
     f->line_height = ceilf(f->ascent - f->descent + (float)gap * f->scale);
     if (f->line_height < pixel_size) f->line_height = pixel_size;
+    return true;
+}
 
+static SpFont *font_create(SpUi *ui, unsigned char *data, size_t size, float pixel_size) {
+    (void)size;
+    SpFont *f = (SpFont *)calloc(1, sizeof(SpFont));
+    if (!f) {
+        free(data);
+        return NULL;
+    }
+    f->ui = ui;
+    f->data = data;
+    f->owns_data = true;
+    if (!font_init_metrics(f, data, pixel_size)) {
+        SP_ERROR("failed to parse font data");
+        free(data);
+        free(f);
+        return NULL;
+    }
     f->next = ui->fonts;
     ui->fonts = f;
     return f;
@@ -300,6 +314,40 @@ SpFont *sp_font_load_file(SpUi *ui, const char *path, float pixel_size) {
     return font_create(ui, buf, (size_t)sz, pixel_size);
 }
 
+SpFont *sp_font_derive(SpUi *ui, const SpFont *source, float pixel_size) {
+    if (!ui || !source || source->ui != ui) return NULL;
+    if (pixel_size <= 0.0f) pixel_size = 15.0f;
+    if (pixel_size == source->pixel_size) return (SpFont *)source;
+
+    for (uint32_t i = 0; i < source->deriv_count; i++)
+        if (source->derivs[i].pixel_size == pixel_size) return source->derivs[i].font;
+
+    SpFont *f = (SpFont *)calloc(1, sizeof(SpFont));
+    if (!f) return NULL;
+    f->ui = ui;
+    f->data = source->data; /* shared, freed by the owning font */
+    if (!font_init_metrics(f, f->data, pixel_size)) {
+        free(f);
+        return NULL;
+    }
+    f->next = ui->fonts;
+    ui->fonts = f;
+
+    /* remember it on the source so repeated lookups are stable */
+    if (source->deriv_count == source->deriv_cap) {
+        uint32_t nc = source->deriv_cap ? source->deriv_cap * 2 : 8;
+        void *nd = realloc((void *)source->derivs, (size_t)nc * sizeof(*source->derivs));
+        if (!nd) return f; /* font works, just not cached */
+        ((SpFont *)source)->derivs = nd;
+        ((SpFont *)source)->deriv_cap = nc;
+    }
+    SpFont *src = (SpFont *)source;
+    src->derivs[src->deriv_count].pixel_size = pixel_size;
+    src->derivs[src->deriv_count].font = f;
+    src->deriv_count++;
+    return f;
+}
+
 void sp__fonts_reset_glyphs(SpUi *ui) {
     if (!ui) return;
     for (SpFont *f = ui->fonts; f; f = f->next) {
@@ -313,14 +361,40 @@ void sp__fonts_destroy(SpUi *ui) {
     SpFont *f = ui->fonts;
     while (f) {
         SpFont *next = f->next;
-        free(f->data);
+        if (f->owns_data) free(f->data);
         free(f->glyphs);
         free(f->map_keys);
         free(f->map_vals);
+        free(f->derivs);
         free(f);
         f = next;
     }
     ui->fonts = NULL;
+}
+
+/* ---- node font resolution ---------------------------------------------------- */
+
+/* The font a text-bearing node paints with: the widget's own font choice
+ * (label override / theme slot), with the nearest inherited font_size
+ * override (sp_node_set_font_size) applied by deriving the base typeface at
+ * the requested size. */
+SpFont *sp__node_font(const SpNode *n) {
+    if (!n || !n->ui) return NULL;
+    SpFont *base = NULL;
+    if (n->type == SP_NODE_LABEL)
+        base = n->data.label.font ? n->data.label.font : n->ui->theme.font_body;
+    else if (n->type == SP_NODE_TEXT_INPUT)
+        base = n->ui->theme.font_body;
+    if (!base) return NULL;
+
+    for (const SpNode *a = n; a; a = a->parent) {
+        if (a->font_size > 0.0f) {
+            if (a->font_size != base->pixel_size)
+                base = sp_font_derive(n->ui, base, a->font_size);
+            break;
+        }
+    }
+    return base;
 }
 
 float sp__font_ascent(const SpFont *f) { return f ? f->ascent : 0.0f; }

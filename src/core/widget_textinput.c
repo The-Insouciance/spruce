@@ -56,7 +56,8 @@ static void input_delete_selection_raw(SpNode *n) {
 }
 
 static size_t input_index_from_x(SpNode *n, SpUi *ui, float px) {
-    SpFont *font = ui->theme.font_body;
+    (void)ui;
+    SpFont *font = sp__node_font(n);
     if (!font) return n->data.input.len;
     SpRect c = sp__node_content_rect(n);
     float local = px - (c.x - n->data.input.scroll_x);
@@ -310,7 +311,8 @@ bool sp__textinput_on_key(SpNode *n, SpUi *ui, SpKey key, uint32_t mods) {
 }
 
 void sp__textinput_update(SpNode *n, SpUi *ui, float dt) {
-    SpFont *font = ui->theme.font_body;
+    (void)ui;
+    SpFont *font = sp__node_font(n);
     char *t = n->data.input.text;
     if (!t) return;
 
@@ -357,7 +359,7 @@ void sp__textinput_paint(SpNode *n, SpPainter *p, SpUi *ui) {
                               n->focused ? 1.5f : th->border_width);
     }
 
-    SpFont *font = th->font_body;
+    SpFont *font = sp__node_font(n);
     if (!font) return;
     SpRect c = sp__node_content_rect(n);
     float line_h = sp__font_line_height(font);

@@ -128,6 +128,11 @@ struct SpNode {
     SpPaintFn paint_fn;
     void *paint_ud;
 
+    /* text size override in logical px (sp_node_set_font_size); 0 = unset.
+     * Inherited by descendants until overridden; >0 resizes the font text is
+     * drawn with (sp__node_font). */
+    float font_size;
+
     SpLayoutProps layout;
     SpStyleProps style;
 
@@ -352,6 +357,8 @@ SpNode *sp__hit_test(SpUi *ui, float x, float y);
 float sp__font_ascent(const SpFont *font);
 float sp__font_line_height(const SpFont *font);
 float sp__font_baseline(const SpFont *font);
+/* Widget font with the inherited font_size override applied (derive on fly). */
+SpFont *sp__node_font(const SpNode *node);
 float sp__text_width(const SpFont *font, const char *text, size_t len);
 size_t sp__text_next_line(const SpFont *font, const char *text, size_t pos,
                           float max_width, size_t *len_out, float *width_out);

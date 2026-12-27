@@ -493,6 +493,17 @@ void sp_node_clear_shadow(SpNode *node) {
     sp_ui_request_redraw(node->ui);
 }
 
+void sp_node_set_font_size(SpNode *node, float pixel_size) {
+    if (!node) return;
+    node->font_size = pixel_size > 0.0f ? pixel_size : 0.0f;
+    /* text metrics feed preferred sizes up the whole subtree */
+    sp__node_mark_dirty(node->ui);
+}
+
+float sp_node_get_font_size(const SpNode *node) {
+    return node ? node->font_size : 0.0f;
+}
+
 /* Exposed for widget code in other translation units */
 void sp__finalize_type_defaults(SpNode *node) {
     ensure_default_mouse_filter(node);

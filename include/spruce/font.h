@@ -19,6 +19,13 @@ SP_API SpFont *sp_font_load_file(SpUi *ui, const char *path, float pixel_size);
 /* Load a font from memory (the data is copied). */
 SP_API SpFont *sp_font_load_memory(SpUi *ui, const void *data, size_t size, float pixel_size);
 
+/* The same typeface as `source`, rasterized at an arbitrary `pixel_size`.
+ * The glyphs are generated on demand from the source font's data, so any
+ * size works without keeping extra font files around. Fonts for a given
+ * (source, size) pair are cached and shared, and live until
+ * sp_ui_destroy(). Passing the source's own size returns `source`. */
+SP_API SpFont *sp_font_derive(SpUi *ui, const SpFont *source, float pixel_size);
+
 /* Width of the widest line of `text` when laid out without wrapping. */
 SP_API float sp_font_measure_text(const SpFont *font, const char *text);
 

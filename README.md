@@ -437,6 +437,14 @@ child fits inside its parent (scroll/clip subtrees exempt).
   `font_small`, `font_mono`) default to built-in Inter / JetBrains Mono
   subsets; `font_display` (32px semibold) serves display-heavy apps such as
   calculators and clocks.
+- Arbitrary sizes need no extra fonts: `sp_font_derive(ui, font, size)`
+  returns the same typeface rasterized at any pixel size (cached per
+  source/size pair, glyphs generated on demand from the source's data).
+- `sp_node_set_font_size(node, px)` sizes text directly, CSS-style: the
+  override is inherited by descendants until one sets its own size, and it
+  applies to everything the node draws — label text, button text, input text
+  and placeholders. `sp_node_get_font_size` reads a node's own override
+  (0 = unset); `px <= 0` clears it and falls back to the theme slot size.
 - Text is UTF-8; labels support wrapping and three alignments.
 - The glyph atlas is single-channel R8 coverage (`SpAtlas`). Renderers upload
   `atlas->pixels` whenever `atlas->generation` changes.
@@ -543,7 +551,7 @@ the layer is installed.
 - Clipboard (wl_data_device / NSPasteboard / Win32 clipboard) and IME
   (zwp_text_input_v3 / NSTextInputClient / Imm32) for text input; multiline
   text input
-- Runtime font size/weight construction on theme
+- Runtime font weight/variation construction (faux bold, variable fonts)
 
 ## Fonts
 

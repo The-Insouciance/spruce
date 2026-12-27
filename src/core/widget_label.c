@@ -75,7 +75,7 @@ void sp__label_paint(SpNode *n, SpPainter *p, SpUi *ui) {
     sp__paint_styled_rect(n, p, n->rect, 0.0f, false, th->surface, th->surface,
                           false, th->border, 0.0f);
 
-    SpFont *font = n->data.label.font ? n->data.label.font : th->font_body;
+    SpFont *font = sp__node_font(n);
     if (!font) return;
 
     SpColor color;

@@ -2679,6 +2679,110 @@ static void test_font_display_and_empty_label(void) {
     sp_ui_destroy(ui2);
 }
 
+static void test_font_size_override(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpTheme *th = sp_ui_theme(ui);
+    SpFont *body = th->font_body;
+
+    /* ---- sp_font_derive: same typeface, arbitrary pixel size ---- */
+    SpFont *d40 = sp_font_derive(ui, body, 40.0f);
+    CHECK(d40 != NULL && d40 != body);
+    CHECK_NEAR(sp_font_pixel_size(d40), 40.0f, 1e-4);
+    CHECK(sp_font_line_height(d40) > sp_font_line_height(body));
+    CHECK(sp_font_measure_text(d40, "Hello") > sp_font_measure_text(body, "Hello"));
+    /* cached: the same (source, size) pair returns the same font */
+    CHECK(sp_font_derive(ui, body, 40.0f) == d40);
+    /* the source's own size returns the source itself */
+    CHECK(sp_font_derive(ui, body, sp_font_pixel_size(body)) == body);
+    /* deriving from a derived font keeps working */
+    SpFont *d80 = sp_font_derive(ui, d40, 80.0f);
+    CHECK(d80 != NULL && d80 != d40);
+    CHECK_NEAR(sp_font_pixel_size(d80), 80.0f, 1e-4);
+    CHECK(sp_font_measure_text(d80, "H") > sp_font_measure_text(d40, "H"));
+    /* guards */
+    CHECK(sp_font_derive(ui, NULL, 20.0f) == NULL);
+    CHECK(sp_font_derive(NULL, body, 20.0f) == NULL);
+    SpUi *ui2 = sp_ui_create(NULL);
+    CHECK(sp_font_derive(ui, sp_ui_theme(ui2)->font_body, 20.0f) == NULL);
+    sp_ui_destroy(ui2);
+    /* works for user-loaded fonts too */
+    char path[512];
+    snprintf(path, sizeof(path), "%s/assets/fonts/JetBrainsMono-Regular.ttf", SPRUCE_SOURCE_DIR);
+    SpFont *mono22 = sp_font_load_file(ui, path, 22.0f);
+    CHECK(mono22 != NULL);
+    SpFont *mono30 = sp_font_derive(ui, mono22, 30.0f);
+    CHECK(mono30 != NULL);
+    CHECK_NEAR(sp_font_pixel_size(mono30), 30.0f, 1e-4);
+    CHECK(sp_font_measure_text(mono30, "mono") > sp_font_measure_text(mono22, "mono"));
+
+    /* ---- per-node override resizes the text a label draws ---- */
+    SpNode *col = sp_column_create(sp_ui_root(ui));
+    SpNode *label = sp_label_create(col, "Hello");
+    CHECK(sp_node_get_font_size(label) == 0.0f);
+    sp_ui_frame(ui, 200, 400, 0);
+    float base_h = sp_node_get_rect(label).h;
+    CHECK_NEAR(base_h, sp_font_line_height(body), 1e-3);
+
+    sp_node_set_font_size(label, 40.0f);
+    CHECK(sp_node_get_font_size(label) == 40.0f);
+    sp_ui_frame(ui, 200, 400, 0);
+    CHECK_NEAR(sp_node_get_rect(label).h, sp_font_line_height(d40), 1e-3);
+    CHECK(sp_node_get_rect(label).h > base_h);
+    CHECK(sp_ui_draw_list(ui)->text_vertex_count > 0); /* actually drawn */
+
+    /* clearing the override falls back to the theme slot */
+    sp_node_set_font_size(label, 0.0f);
+    CHECK(sp_node_get_font_size(label) == 0.0f);
+    sp_ui_frame(ui, 200, 400, 0);
+    CHECK_NEAR(sp_node_get_rect(label).h, base_h, 1e-3);
+
+    /* ---- inheritance: ancestors apply until overridden ---- */
+    sp_node_set_font_size(col, 30.0f);
+    SpNode *inherited = sp_label_create(col, "A");
+    SpNode *own = sp_label_create(col, "B");
+    sp_node_set_font_size(own, 14.0f);
+    SpNode *empty30 = sp_label_create(col, "");
+    sp_ui_frame(ui, 200, 400, 0);
+    SpFont *d30 = sp_font_derive(ui, body, 30.0f);
+    CHECK_NEAR(sp_node_get_rect(inherited).h, sp_font_line_height(d30), 1e-3);
+    CHECK_NEAR(sp_node_get_rect(own).h,
+               sp_font_line_height(sp_font_derive(ui, body, 14.0f)), 1e-3);
+    CHECK_NEAR(sp_node_get_rect(empty30).h, sp_font_line_height(d30), 1e-3);
+    CHECK(sp_node_get_font_size(inherited) == 0.0f); /* own flag still unset */
+
+    /* ---- buttons: the internal label follows the button's override ---- */
+    SpNode *btn = sp_button_create(col, "OK");
+    sp_ui_frame(ui, 200, 400, 0);
+    SpNode *btn_label = sp_node_get_child(btn, 0);
+    CHECK(btn_label != NULL);
+    float btn_base_h = sp_node_get_rect(btn_label).h;
+    sp_node_set_font_size(btn, 40.0f);
+    sp_ui_frame(ui, 200, 400, 0);
+    CHECK_NEAR(sp_node_get_rect(btn_label).h, sp_font_line_height(d40), 1e-3);
+    CHECK(sp_node_get_rect(btn_label).h > btn_base_h);
+    CHECK(sp_node_get_rect(btn).h > 40.0f); /* button grows to fit */
+
+    /* ---- text inputs: text, placeholder and metrics all follow ---- */
+    /* (the column still inherits 30px here, so the baseline is lh(30)) */
+    SpNode *input = sp_text_input_create(col, "type here");
+    sp_ui_frame(ui, 200, 600, 0);
+    float input_base_h = sp_node_get_rect(input).h;
+    sp_node_set_font_size(input, 36.0f);
+    sp_ui_frame(ui, 200, 600, 0);
+    float grown_h = sp_node_get_rect(input).h;
+    CHECK(grown_h > input_base_h + 5.0f);
+    CHECK_NEAR(grown_h - input_base_h,
+               sp_font_line_height(sp_font_derive(ui, body, 36.0f)) -
+                   sp_font_line_height(sp_font_derive(ui, body, 30.0f)),
+               1e-3);
+    /* caret/selection geometry uses the same font: click into the field */
+    sp_ui_click(ui, input);
+    sp_ui_frame(ui, 200, 600, 0); /* processes the click through input_index_from_x */
+    CHECK(sp_text_input_get_text(input)[0] == '\0'); /* placeholder, no crash */
+
+    sp_ui_destroy(ui);
+}
+
 static void test_testing_helpers(void) {
     SpUi *ui = sp_ui_create(NULL);
     SpNode *col = sp_column_create(sp_ui_root(ui));
@@ -3116,6 +3220,7 @@ int main(void) {
     RUN(test_programmatic_radio_callback_destroys_target);
     RUN(test_theme_and_fonts_swap);
     RUN(test_font_display_and_empty_label);
+    RUN(test_font_size_override);
     RUN(test_theme_from_system);
     RUN(test_testing_helpers);
     RUN(test_utf8_text_input);

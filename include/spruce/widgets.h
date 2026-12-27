@@ -67,7 +67,9 @@ SP_API void sp_label_clear_color(SpNode *label); /* back to theme text color */
  * Setting an explicit color clears the role and vice versa. */
 SP_API void sp_label_set_color_role(SpNode *label, SpColorRole role);
 SP_API SpColorRole sp_label_get_color_role(const SpNode *label);
-SP_API void sp_label_set_font(SpNode *label, SpFont *font); /* NULL = theme body */
+/* NULL = theme body. To keep the slot's typeface but draw it at another
+ * size, prefer sp_node_set_font_size() — no extra font loading needed. */
+SP_API void sp_label_set_font(SpNode *label, SpFont *font);
 SP_API void sp_label_set_align(SpNode *label, SpTextAlign align);
 SP_API void sp_label_set_wrap(SpNode *label, bool wrap);
 

@@ -181,7 +181,7 @@ static void measure_node(SpUi *ui, SpNode *n, float avail_w, float avail_h) {
     } else {
         switch (n->type) {
         case SP_NODE_LABEL: {
-            SpFont *font = n->data.label.font ? n->data.label.font : th->font_body;
+            SpFont *font = sp__node_font(n);
             const char *text = n->data.label.text ? n->data.label.text : "";
             float wrap_w = 0.0f;
             if (n->data.label.wrap && content_avail_w < SP_INF * 0.5f)
@@ -197,7 +197,7 @@ static void measure_node(SpUi *ui, SpNode *n, float avail_w, float avail_h) {
             content_h = 18.0f;
             break;
         case SP_NODE_TEXT_INPUT: {
-            SpFont *font = th->font_body;
+            SpFont *font = sp__node_font(n);
             content_w = 180.0f;
             content_h = font ? sp__font_line_height(font) : 18.0f;
             break;

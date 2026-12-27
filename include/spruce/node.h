@@ -155,6 +155,19 @@ SP_API void sp_node_set_shadow(SpNode *node, SpColor color, float blur,
                                float offset_x, float offset_y);
 SP_API void sp_node_clear_shadow(SpNode *node);
 
+/* ---- Text sizing ---------------------------------------------------------- */
+/* Text size in logical pixels used by this node and — like CSS font-size —
+ * inherited by descendants until one sets its own size. Applies to every
+ * text the node draws (labels, button text, input text and placeholders...);
+ * glyphs are rasterized on demand from the resolved font's typeface data
+ * (sp_font_derive), so any size works without pre-loading more fonts.
+ * `pixel_size <= 0` clears the override and falls back to the theme font
+ * slot's own size. */
+SP_API void sp_node_set_font_size(SpNode *node, float pixel_size);
+/* This node's own override; 0 when unset (the effective size may still come
+ * from the nearest ancestor that set one). */
+SP_API float sp_node_get_font_size(const SpNode *node);
+
 #ifdef __cplusplus
 }
 #endif

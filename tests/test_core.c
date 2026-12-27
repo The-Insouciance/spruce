@@ -1170,6 +1170,78 @@ static void test_button_variants_toggle_and_setters(void) {
     sp_ui_destroy(ui);
 }
 
+static void test_color_roles_and_danger_button(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpNode *label = sp_label_create(sp_ui_root(ui), "muted text");
+    sp_label_set_color_role(label, SP_COLOR_TEXT_MUTED);
+    CHECK(sp_label_get_color_role(label) == SP_COLOR_TEXT_MUTED);
+    sp_ui_frame(ui, 200, 100, 0);
+    SpColor want_dark = sp_theme_color(&ui->theme, SP_COLOR_TEXT_MUTED);
+    CHECK(ui->draw.text_vertex_count >= 4);
+    CHECK(ui->draw.text_vertices[0].color == sp_color_pack(want_dark));
+
+    /* switching themes re-resolves the role at paint time, no manual refresh */
+    SpTheme light = sp_theme_light();
+    sp_ui_set_theme(ui, &light);
+    sp_ui_frame(ui, 200, 100, 0);
+    SpColor want_light = sp_theme_color(sp_ui_theme(ui), SP_COLOR_TEXT_MUTED);
+    CHECK(ui->draw.text_vertex_count >= 4);
+    CHECK(ui->draw.text_vertices[0].color == sp_color_pack(want_light));
+    CHECK(fabs(want_dark.r - want_light.r) > 0.05f); /* palettes really differ */
+
+    /* explicit color and role clear each other (last setter wins) */
+    sp_label_set_color(label, sp_color_rgb(255, 0, 0));
+    CHECK(sp_label_get_color_role(label) == SP_COLOR_NONE);
+    sp_label_set_color_role(label, SP_COLOR_ACCENT);
+    CHECK(sp_label_get_color_role(label) == SP_COLOR_ACCENT);
+    CHECK(!label->data.label.color_set);
+    sp_label_clear_color(label);
+    CHECK(sp_label_get_color_role(label) == SP_COLOR_NONE);
+
+    /* danger button paints the danger fill with white label text */
+    SpNode *danger = sp_button_create(sp_ui_root(ui), "clear");
+    sp_button_set_variant(danger, SP_BUTTON_DANGER);
+    sp_ui_frame(ui, 200, 200, 0);
+    SpColor want_fill = sp_ui_theme(ui)->danger;
+    CHECK(ui->draw.shape_vertex_count >= 4);
+    CHECK(ui->draw.shape_vertices[0].color == sp_color_pack(want_fill));
+    /* label glyph color == danger_text (white fallback if zeroed); the
+     * muted label from earlier paints first, so scan for the danger
+     * label's glyphs rather than taking vertex 0 */
+    SpColor want_label = sp_theme_color(sp_ui_theme(ui), SP_COLOR_DANGER_TEXT);
+    CHECK(ui->draw.text_vertex_count >= 4);
+    bool found_white = false;
+    for (uint32_t v = 0; v + 3 < ui->draw.text_vertex_count; v += 4)
+        if (ui->draw.text_vertices[v].color == sp_color_pack(want_label))
+            found_white = true;
+    CHECK(found_white);
+    sp_ui_destroy(ui);
+
+    /* resolver covers every role in both built-in palettes */
+    SpTheme dark = sp_theme_dark();
+    light = sp_theme_light();
+    const SpColorRole roles[] = {
+        SP_COLOR_BG, SP_COLOR_SURFACE, SP_COLOR_SURFACE_HOVER,
+        SP_COLOR_SURFACE_ACTIVE, SP_COLOR_BORDER, SP_COLOR_BORDER_STRONG,
+        SP_COLOR_TEXT, SP_COLOR_TEXT_MUTED, SP_COLOR_ACCENT,
+        SP_COLOR_ACCENT_HOVER, SP_COLOR_ACCENT_ACTIVE, SP_COLOR_ACCENT_TEXT,
+        SP_COLOR_DANGER, SP_COLOR_DANGER_HOVER, SP_COLOR_DANGER_TEXT,
+        SP_COLOR_SHADOW, SP_COLOR_TRACK, SP_COLOR_SELECTION, SP_COLOR_FOCUS_RING
+    };
+    for (size_t i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
+        CHECK(sp_theme_color(&dark, roles[i]).a > 0.0f);
+        CHECK(sp_theme_color(&light, roles[i]).a > 0.0f);
+    }
+    CHECK(sp_theme_color(&dark, SP_COLOR_NONE).a > 0.0f); /* falls back to text */
+    /* zeroed custom theme danger_text falls back to white */
+    SpTheme custom = sp_theme_dark();
+    memset(&custom.danger_text, 0, sizeof(custom.danger_text));
+    SpColor fallback = sp_theme_color(&custom, SP_COLOR_DANGER_TEXT);
+    CHECK_NEAR(fallback.r, 1.0f, 1e-4);
+    CHECK_NEAR(fallback.g, 1.0f, 1e-4);
+    CHECK_NEAR(fallback.b, 1.0f, 1e-4);
+}
+
 static void test_checkbox(void) {
     SpUi *ui = sp_ui_create(NULL);
     SpNode *root = sp_ui_root(ui);
@@ -2907,6 +2979,7 @@ int main(void) {
     RUN(test_focus_on_click);
     RUN(test_numpad_keys);
     RUN(test_button_variants_toggle_and_setters);
+    RUN(test_color_roles_and_danger_button);
     RUN(test_checkbox);
     RUN(test_radio_buttons);
     RUN(test_switch);

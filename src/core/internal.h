@@ -149,6 +149,7 @@ struct SpNode {
             char *text;
             SpColor color;
             bool color_set;
+            SpColorRole color_role;
             SpFont *font;
             SpTextAlign align;
             bool wrap;

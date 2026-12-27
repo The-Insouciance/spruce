@@ -29,13 +29,27 @@ void sp_label_set_color(SpNode *label, SpColor color) {
     if (!label || label->type != SP_NODE_LABEL) return;
     label->data.label.color = color;
     label->data.label.color_set = true;
+    label->data.label.color_role = SP_COLOR_NONE; /* explicit color wins */
     sp_ui_request_redraw(label->ui);
 }
 
 void sp_label_clear_color(SpNode *label) {
     if (!label || label->type != SP_NODE_LABEL) return;
     label->data.label.color_set = false;
+    label->data.label.color_role = SP_COLOR_NONE;
     sp_ui_request_redraw(label->ui);
+}
+
+void sp_label_set_color_role(SpNode *label, SpColorRole role) {
+    if (!label || label->type != SP_NODE_LABEL) return;
+    label->data.label.color_role = role;
+    if (role != SP_COLOR_NONE) label->data.label.color_set = false;
+    sp_ui_request_redraw(label->ui);
+}
+
+SpColorRole sp_label_get_color_role(const SpNode *label) {
+    return (label && label->type == SP_NODE_LABEL) ? label->data.label.color_role
+                                                   : SP_COLOR_NONE;
 }
 
 void sp_label_set_font(SpNode *label, SpFont *font) {
@@ -65,7 +79,10 @@ void sp__label_paint(SpNode *n, SpPainter *p, SpUi *ui) {
     if (!font) return;
 
     SpColor color;
-    if (n->data.label.color_set) {
+    if (n->data.label.color_role != SP_COLOR_NONE) {
+        /* role is resolved at paint time so theme switches apply for free */
+        color = sp_theme_color(th, n->data.label.color_role);
+    } else if (n->data.label.color_set) {
         color = n->data.label.color;
     } else if (n->parent && n->parent->type == SP_NODE_BUTTON &&
                sp__button_label_color(n->parent, ui, &color)) {

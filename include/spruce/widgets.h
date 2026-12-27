@@ -14,7 +14,8 @@ typedef struct SpFont SpFont;
 typedef enum SpButtonVariant {
     SP_BUTTON_DEFAULT = 0, /* neutral surface */
     SP_BUTTON_PRIMARY,     /* accent-colored call to action */
-    SP_BUTTON_GHOST        /* text-only, transparent until hovered */
+    SP_BUTTON_GHOST,       /* text-only, transparent until hovered */
+    SP_BUTTON_DANGER       /* danger-colored destructive action (clear/delete) */
 } SpButtonVariant;
 
 typedef enum SpTextAlign {
@@ -60,6 +61,12 @@ SP_API void sp_label_set_text(SpNode *label, const char *text);
 SP_API const char *sp_label_get_text(const SpNode *label);
 SP_API void sp_label_set_color(SpNode *label, SpColor color);
 SP_API void sp_label_clear_color(SpNode *label); /* back to theme text color */
+/* Follow a theme color role instead of a copied color: the label re-resolves
+ * the role at paint time, so theme switches apply automatically (no manual
+ * refresh needed). SP_COLOR_NONE falls back to normal label coloring.
+ * Setting an explicit color clears the role and vice versa. */
+SP_API void sp_label_set_color_role(SpNode *label, SpColorRole role);
+SP_API SpColorRole sp_label_get_color_role(const SpNode *label);
 SP_API void sp_label_set_font(SpNode *label, SpFont *font); /* NULL = theme body */
 SP_API void sp_label_set_align(SpNode *label, SpTextAlign align);
 SP_API void sp_label_set_wrap(SpNode *label, bool wrap);

@@ -10,6 +10,32 @@ extern "C" {
 
 typedef struct SpFont SpFont;
 
+/* Semantic color roles. Referencing a role instead of copying a color keeps
+ * widgets in sync with theme switches (see sp_theme_color() and
+ * sp_label_set_color_role()). */
+typedef enum SpColorRole {
+    SP_COLOR_NONE = 0,
+    SP_COLOR_BG,
+    SP_COLOR_SURFACE,
+    SP_COLOR_SURFACE_HOVER,
+    SP_COLOR_SURFACE_ACTIVE,
+    SP_COLOR_BORDER,
+    SP_COLOR_BORDER_STRONG,
+    SP_COLOR_TEXT,
+    SP_COLOR_TEXT_MUTED,
+    SP_COLOR_ACCENT,
+    SP_COLOR_ACCENT_HOVER,
+    SP_COLOR_ACCENT_ACTIVE,
+    SP_COLOR_ACCENT_TEXT,
+    SP_COLOR_DANGER,
+    SP_COLOR_DANGER_HOVER,
+    SP_COLOR_DANGER_TEXT,
+    SP_COLOR_SHADOW,
+    SP_COLOR_TRACK,
+    SP_COLOR_SELECTION,
+    SP_COLOR_FOCUS_RING
+} SpColorRole;
+
 typedef struct SpTheme {
     /* Colors */
     SpColor bg;             /* window background */
@@ -26,6 +52,8 @@ typedef struct SpTheme {
     SpColor accent_text;    /* text drawn on top of accent */
     SpColor danger;
     SpColor danger_hover;
+    SpColor danger_text;    /* text drawn on top of danger (SP_BUTTON_DANGER);
+                               leave zeroed for the built-in white */
     SpColor shadow;         /* panel/control drop shadow */
     SpColor track;          /* slider track, progress track, scrollbar track */
     SpColor selection;      /* text selection highlight */
@@ -51,6 +79,10 @@ typedef struct SpTheme {
 
 SP_API SpTheme sp_theme_dark(void);
 SP_API SpTheme sp_theme_light(void);
+
+/* Resolve a semantic role against a palette. Unknown/SP_COLOR_NONE resolves
+ * to the text color; a zeroed danger_text falls back to white. */
+SP_API SpColor sp_theme_color(const SpTheme *theme, SpColorRole role);
 
 /* True when the OS color-scheme preference is dark. Reads the XDG desktop
  * portal on Linux, the Personalize registry key on Windows and

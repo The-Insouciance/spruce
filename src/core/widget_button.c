@@ -10,6 +10,11 @@ static bool button_is_primary(const SpNode *n) {
     return n->data.button.toggle_mode && n->data.button.active_state;
 }
 
+static SpColor danger_text_color(const SpUi *ui) {
+    const SpTheme *th = &ui->theme;
+    return th->danger_text.a > 0.0f ? th->danger_text : sp_color_rgb(255, 255, 255);
+}
+
 static void button_fill_colors(const SpNode *n, const SpUi *ui, SpColor *out_fill,
                                SpColor *out_border, bool *out_has_border) {
     const SpTheme *th = &ui->theme;
@@ -22,6 +27,11 @@ static void button_fill_colors(const SpNode *n, const SpUi *ui, SpColor *out_fil
         fill = sp_color_mix(th->accent, th->accent_hover, hov);
         fill = sp_color_mix(fill, th->accent_active, press);
         border = th->accent;
+        has_border = false;
+    } else if (n->data.button.variant == SP_BUTTON_DANGER) {
+        fill = sp_color_mix(th->danger, th->danger_hover, hov);
+        fill = sp_color_mix(fill, sp_color_darken(th->danger, 0.15f), press);
+        border = th->danger;
         has_border = false;
     } else if (n->data.button.variant == SP_BUTTON_GHOST) {
         SpColor transparent = sp_color_alpha(th->surface_hover, 0.0f);
@@ -47,7 +57,10 @@ static void button_fill_colors(const SpNode *n, const SpUi *ui, SpColor *out_fil
 
 bool sp__button_label_color(const SpNode *button, const SpUi *ui, SpColor *out) {
     if (!button || button->type != SP_NODE_BUTTON) return false;
-    *out = button_is_primary(button) ? ui->theme.accent_text : ui->theme.text;
+    if (button->data.button.variant == SP_BUTTON_DANGER)
+        *out = danger_text_color(ui);
+    else
+        *out = button_is_primary(button) ? ui->theme.accent_text : ui->theme.text;
     return true;
 }
 

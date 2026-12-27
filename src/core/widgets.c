@@ -26,6 +26,7 @@ SpTheme sp_theme_dark(void) {
     t.accent_text = sp_color_hex(0x08150E, 1.0f);
     t.danger = sp_color_hex(0xE5484D, 1.0f);
     t.danger_hover = sp_color_hex(0xF25B60, 1.0f);
+    t.danger_text = sp_color_hex(0xFFFFFF, 1.0f);
     t.shadow = sp_color_hex(0x000000, 0.45f);
     t.track = sp_color_hex(0x1E2924, 1.0f);
     t.selection = sp_color_hex(0x52B788, 0.32f);
@@ -58,6 +59,7 @@ SpTheme sp_theme_light(void) {
     t.accent_text = sp_color_hex(0xFFFFFF, 1.0f);
     t.danger = sp_color_hex(0xD93843, 1.0f);
     t.danger_hover = sp_color_hex(0xE5484D, 1.0f);
+    t.danger_text = sp_color_hex(0xFFFFFF, 1.0f);
     t.shadow = sp_color_hex(0x0F1D16, 0.14f);
     t.track = sp_color_hex(0xC0D0C7, 1.0f);
     t.selection = sp_color_hex(0x2D7A56, 0.26f);
@@ -71,6 +73,35 @@ SpTheme sp_theme_light(void) {
     t.gap = 10.0f;
     t.focus_ring_width = 2.0f;
     return t;
+}
+
+SpColor sp_theme_color(const SpTheme *th, SpColorRole role) {
+    if (!th) return sp_color_rgb(0, 0, 0);
+    switch (role) {
+    case SP_COLOR_BG: return th->bg;
+    case SP_COLOR_SURFACE: return th->surface;
+    case SP_COLOR_SURFACE_HOVER: return th->surface_hover;
+    case SP_COLOR_SURFACE_ACTIVE: return th->surface_active;
+    case SP_COLOR_BORDER: return th->border;
+    case SP_COLOR_BORDER_STRONG: return th->border_strong;
+    case SP_COLOR_TEXT: return th->text;
+    case SP_COLOR_TEXT_MUTED: return th->text_muted;
+    case SP_COLOR_ACCENT: return th->accent;
+    case SP_COLOR_ACCENT_HOVER: return th->accent_hover;
+    case SP_COLOR_ACCENT_ACTIVE: return th->accent_active;
+    case SP_COLOR_ACCENT_TEXT: return th->accent_text;
+    case SP_COLOR_DANGER: return th->danger;
+    case SP_COLOR_DANGER_HOVER: return th->danger_hover;
+    case SP_COLOR_DANGER_TEXT:
+        /* custom themes may leave the slot zeroed */
+        return th->danger_text.a > 0.0f ? th->danger_text : sp_color_rgb(255, 255, 255);
+    case SP_COLOR_SHADOW: return th->shadow;
+    case SP_COLOR_TRACK: return th->track;
+    case SP_COLOR_SELECTION: return th->selection;
+    case SP_COLOR_FOCUS_RING: return th->focus_ring;
+    case SP_COLOR_NONE:
+    default: return th->text;
+    }
 }
 
 SpNode *sp_box_create(SpNode *parent) {

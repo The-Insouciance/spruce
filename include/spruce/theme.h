@@ -73,6 +73,9 @@ typedef struct SpTheme {
     SpFont *font_body;
     SpFont *font_bold;
     SpFont *font_title;
+    /* Large display numerals for calculators, clocks and other
+     * display-heavy apps; NULL -> built-in 32px semibold. */
+    SpFont *font_display;
     SpFont *font_small;
     SpFont *font_mono;
 } SpTheme;

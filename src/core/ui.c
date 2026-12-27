@@ -19,6 +19,8 @@ SpUi *sp_ui_create(const SpTheme *theme) {
         ui->theme.font_bold = sp_font_load_memory(ui, sp__font_inter_semibold, sp__font_inter_semibold_size, 15.0f);
     if (!ui->theme.font_title)
         ui->theme.font_title = sp_font_load_memory(ui, sp__font_inter_semibold, sp__font_inter_semibold_size, 20.0f);
+    if (!ui->theme.font_display)
+        ui->theme.font_display = sp_font_load_memory(ui, sp__font_inter_semibold, sp__font_inter_semibold_size, 32.0f);
     if (!ui->theme.font_small)
         ui->theme.font_small = sp_font_load_memory(ui, sp__font_inter_regular, sp__font_inter_regular_size, 13.0f);
     if (!ui->theme.font_mono)
@@ -64,6 +66,7 @@ void sp_ui_set_theme(SpUi *ui, const SpTheme *theme) {
     if (!ui->theme.font_body) ui->theme.font_body = old.font_body;
     if (!ui->theme.font_bold) ui->theme.font_bold = old.font_bold;
     if (!ui->theme.font_title) ui->theme.font_title = old.font_title;
+    if (!ui->theme.font_display) ui->theme.font_display = old.font_display;
     if (!ui->theme.font_small) ui->theme.font_small = old.font_small;
     if (!ui->theme.font_mono) ui->theme.font_mono = old.font_mono;
     sp__node_mark_dirty(ui);

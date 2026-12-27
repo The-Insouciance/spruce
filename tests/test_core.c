@@ -2647,6 +2647,38 @@ static void test_theme_and_fonts_swap(void) {
     sp_ui_destroy(ui);
 }
 
+static void test_font_display_and_empty_label(void) {
+    SpUi *ui = sp_ui_create(NULL);
+    SpTheme *th = sp_ui_theme(ui);
+    CHECK(th->font_display != NULL);
+    CHECK(sp_font_pixel_size(th->font_display) > sp_font_pixel_size(th->font_title));
+
+    /* survives theme swaps when the new theme leaves the slot NULL */
+    SpTheme light = sp_theme_light();
+    sp_ui_set_theme(ui, &light);
+    CHECK(sp_ui_theme(ui)->font_display == th->font_display);
+    CHECK(sp_ui_theme(ui)->font_body == th->font_body);
+    sp_ui_destroy(ui);
+
+    /* empty labels reserve one line height, so display lines do not
+     * collapse between texts (no " " placeholder hack needed) */
+    SpUi *ui2 = sp_ui_create(NULL);
+    SpNode *col = sp_column_create(sp_ui_root(ui2));
+    SpNode *empty = sp_label_create(col, "");
+    SpNode *text = sp_label_create(col, "42");
+    sp_ui_frame(ui2, 200, 200, 0);
+    float lh = sp_font_line_height(sp_ui_theme(ui2)->font_body);
+    SpRect re = sp_node_get_rect(empty);
+    SpRect rt = sp_node_get_rect(text);
+    CHECK_NEAR(re.h, lh, 1e-3);
+    CHECK_NEAR(rt.h, lh, 1e-3);
+    /* typing into the previously empty line keeps the same height */
+    sp_label_set_text(empty, "12.5 + 3");
+    sp_ui_frame(ui2, 200, 200, 0);
+    CHECK_NEAR(sp_node_get_rect(empty).h, lh, 1e-3);
+    sp_ui_destroy(ui2);
+}
+
 static void test_theme_from_system(void) {
     /* Whatever the OS reports (or fails to report), the answer must be
      * one of the built-in themes, and consistent with the boolean form. */
@@ -3001,6 +3033,7 @@ int main(void) {
     RUN(test_programmatic_focus_callback_destroys_target);
     RUN(test_programmatic_radio_callback_destroys_target);
     RUN(test_theme_and_fonts_swap);
+    RUN(test_font_display_and_empty_label);
     RUN(test_theme_from_system);
     RUN(test_utf8_text_input);
     RUN(test_event_queued_in_handler_waits);

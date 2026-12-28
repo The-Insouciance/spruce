@@ -7,9 +7,11 @@
  *     so Enter maps to '=' without fighting a focused button,
  *   - keys use sp_node_set_focus_on_click(false): clickable without stealing
  *     keyboard focus,
- *   - the header is a real window header bar (sp_header_create): dragging
- *     it moves the window, double-click maximizes, and building it replaces
- *     the default header bar the app layer would install otherwise,
+ *   - the header is a custom window header bar (sp_header_create): a painted
+ *     calculator badge and title on the left, a custom-painted theme toggle
+ *     and window controls (minimize / maximize / close) on the right;
+ *     dragging it moves the window, double-click maximizes, and building it
+ *     replaces the default header bar the app layer would install otherwise,
  *   - muted labels use color roles (sp_label_set_color_role) and follow
  *     theme switches automatically,
  *   - the display keeps the theme's font_display typeface but draws it at an
@@ -25,13 +27,13 @@
 #include <string.h>
 
 #define MAX_ENTRY 15
+#define HEADER_BUTTON 30.0f
 
 static SpWindow *g_window;
 static SpUi *g_ui;
 static SpNode *g_display_label;
 static SpNode *g_expr_label;
 static SpNode *g_footer_label;
-static SpNode *g_theme_button;
 
 /* ---- calculator state ---------------------------------------------------- */
 static char g_display[32] = "0"; /* text shown on the main display */
@@ -294,16 +296,80 @@ static void on_theme(const SpSignal *sig, void *ud) {
     g_light_theme = !g_light_theme;
     SpTheme theme = g_light_theme ? sp_theme_light() : sp_theme_dark();
     sp_ui_set_theme(g_ui, &theme);
-    /* muted labels follow the palette through their color role; nothing to
-     * refresh manually here */
-    if (g_theme_button)
-        sp_button_set_text(g_theme_button, g_light_theme ? "Dark theme" : "Light theme");
+    /* muted labels follow the palette through their color role, and the
+     * custom-painted header icons read the active theme while painting */
+}
+
+static void on_minimize(const SpSignal *sig, void *ud) {
+    (void)sig;
+    (void)ud;
+    sp_window_iconify(g_window);
+}
+
+static void on_maximize(const SpSignal *sig, void *ud) {
+    (void)sig;
+    (void)ud;
+    if (g_window) sp_window_set_maximized(g_window, !sp_window_is_maximized(g_window));
 }
 
 static void on_quit(const SpSignal *sig, void *ud) {
     (void)sig;
     (void)ud;
     sp_window_request_close(g_window);
+}
+
+/* ---- custom-painted header chrome ---------------------------------------- */
+static SpColor header_icon_color(SpNode *node) {
+    const SpTheme *th = sp_ui_theme(sp_node_get_ui(node));
+    SpColor color = th->text;
+    if (!sp_node_is_enabled(node)) color = sp_color_alpha(color, color.a * 0.45f);
+    return color;
+}
+
+static void paint_logo(SpNode *n, SpPainter *p, void *ud) {
+    (void)ud;
+    const SpTheme *th = sp_ui_theme(sp_node_get_ui(n));
+    SpRect r = sp_node_get_rect(n);
+    sp_painter_fill(p, r, 6.0f, th->accent);
+    SpFont *font = th->font_bold;
+    if (!font) return;
+    float tw = sp_font_measure_text(font, "=");
+    float lh = sp_font_line_height(font);
+    sp_painter_text(p, font,
+                    sp_vec2(r.x + (r.w - tw) * 0.5f, r.y + (r.h - lh) * 0.5f),
+                    "=", th->accent_text);
+}
+
+/* A tiny mode switch icon: the knob sits right in the light theme and left
+ * in the dark one. */
+static void paint_theme_icon(SpNode *n, SpPainter *p, void *ud) {
+    (void)ud;
+    const SpTheme *th = sp_ui_theme(sp_node_get_ui(n));
+    SpRect r = sp_node_get_rect(n);
+    float cx = r.x + r.w * 0.5f;
+    float cy = r.y + r.h * 0.5f;
+    SpColor col = header_icon_color(n);
+    SpRect track = { cx - 9.0f, cy - 5.0f, 18.0f, 10.0f };
+    sp_painter_fill(p, track, 5.0f, sp_color_alpha(col, col.a * 0.35f));
+    float kx = g_light_theme ? cx + 4.0f : cx - 4.0f;
+    SpRect thumb = { kx - 4.0f, cy - 4.0f, 8.0f, 8.0f };
+    sp_painter_fill(p, thumb, 4.0f, g_light_theme ? th->accent : col);
+}
+
+static void paint_minimize_icon(SpNode *n, SpPainter *p, void *ud) {
+    (void)ud;
+    SpRect r = sp_node_get_rect(n);
+    float cx = r.x + r.w * 0.5f;
+    float cy = r.y + r.h * 0.5f;
+    SpRect bar = { cx - 5.0f, cy + 2.5f, 10.0f, 1.6f };
+    sp_painter_fill(p, bar, 0.8f, header_icon_color(n));
+}
+
+static void paint_maximize_icon(SpNode *n, SpPainter *p, void *ud) {
+    (void)ud;
+    SpRect r = sp_node_get_rect(n);
+    SpRect sq = { r.x + r.w * 0.5f - 4.5f, r.y + r.h * 0.5f - 4.5f, 9.0f, 9.0f };
+    sp_painter_outline(p, sq, 1.5f, header_icon_color(n), 1.2f);
 }
 
 /* Consumable app shortcuts, evaluated before widget/focus dispatch. Return
@@ -368,6 +434,21 @@ static bool on_shortcut(const SpEvent *ev, void *ud) {
 }
 
 /* ---- UI construction ----------------------------------------------------- */
+/* Compact square icon button for the custom header: ghost until hovered,
+ * clickable without stealing keyboard focus. */
+static SpNode *header_button(SpNode *parent, const char *name, const char *text,
+                             SpPaintFn paint) {
+    SpNode *b = sp_button_create(parent, text ? text : "");
+    sp_node_set_name(b, name);
+    sp_button_set_variant(b, SP_BUTTON_GHOST);
+    sp_node_set_size(b, sp_px(HEADER_BUTTON), sp_px(HEADER_BUTTON));
+    sp_node_set_padding(b, 0.0f, 0.0f, 0.0f, 0.0f);
+    sp_node_set_radius(b, 5.0f);
+    sp_node_set_focus_on_click(b, false);
+    if (paint) sp_node_set_paint(b, paint, NULL);
+    return b;
+}
+
 static void add_key(SpNode *grid, const char *label, const char *action,
                     SpButtonVariant variant) {
     SpNode *button = sp_button_create(grid, label);
@@ -384,6 +465,7 @@ static void add_key(SpNode *grid, const char *label, const char *action,
 static void build_ui(SpUi *ui) {
     SpTheme *th = sp_ui_theme(ui);
     SpNode *root = sp_ui_root(ui);
+    sp_node_set_align(root, SP_ALIGN_STRETCH);
 
     /* ---- header: a real window header bar --------------------------------
      * sp_header_create() is client-drawn chrome: dragging it moves the
@@ -391,21 +473,41 @@ static void build_ui(SpUi *ui) {
      * own bar the app layer does NOT install the default one
      * (SpAppDesc.header defaults to SP_APP_HEADER_AUTO). */
     SpNode *header = sp_header_create(root);
+    sp_node_set_padding(header, 16, 0, 16, 0); /* align with the content padding */
+    sp_node_set_align(header, SP_ALIGN_CENTER);
     sp_node_set_justify(header, SP_JUSTIFY_SPACE_BETWEEN);
 
-    SpNode *title = sp_label_create(header, "Calculator");
+    /* brand on the left: painted accent badge + title */
+    SpNode *brand = sp_row_create(header);
+    sp_node_set_gap(brand, 8.0f);
+    sp_node_set_align(brand, SP_ALIGN_CENTER);
+    SpNode *logo = sp_box_create(brand);
+    sp_node_set_name(logo, "header.logo");
+    sp_node_set_size(logo, sp_px(22), sp_px(22));
+    sp_node_set_paint(logo, paint_logo, NULL);
+    SpNode *title = sp_label_create(brand, "Calculator");
     sp_label_set_font(title, th->font_title);
 
+    /* custom window controls on the right: theme switch, minimize,
+     * maximize, close */
     SpNode *header_buttons = sp_row_create(header);
-    sp_node_set_gap(header_buttons, 8.0f);
+    sp_node_set_gap(header_buttons, 4.0f);
     sp_node_set_align(header_buttons, SP_ALIGN_CENTER);
-    g_theme_button = sp_button_create(header_buttons,
-                                      g_light_theme ? "Dark theme" : "Light theme");
-    sp_button_set_variant(g_theme_button, SP_BUTTON_GHOST);
-    sp_signal_connect(g_theme_button, SP_SIGNAL_PRESSED, on_theme, NULL, NULL);
-    SpNode *quit_btn = sp_button_create(header_buttons, "Quit");
-    sp_button_set_variant(quit_btn, SP_BUTTON_GHOST);
-    sp_signal_connect(quit_btn, SP_SIGNAL_PRESSED, on_quit, NULL, NULL);
+
+    SpNode *theme_btn = header_button(header_buttons, "header.theme", "",
+                                      paint_theme_icon);
+    sp_signal_connect(theme_btn, SP_SIGNAL_PRESSED, on_theme, NULL, NULL);
+    SpNode *min_btn = header_button(header_buttons, "header.minimize", "",
+                                    paint_minimize_icon);
+    sp_signal_connect(min_btn, SP_SIGNAL_PRESSED, on_minimize, NULL, NULL);
+    SpNode *max_btn = header_button(header_buttons, "header.maximize", "",
+                                    paint_maximize_icon);
+    sp_signal_connect(max_btn, SP_SIGNAL_PRESSED, on_maximize, NULL, NULL);
+    SpNode *close_btn = header_button(header_buttons, "header.close", "\xC3\x97",
+                                      NULL);
+    SpNode *close_label = sp_node_get_child(close_btn, 0);
+    if (close_label) sp_label_set_font(close_label, th->font_title);
+    sp_signal_connect(close_btn, SP_SIGNAL_PRESSED, on_quit, NULL, NULL);
 
     /* ---- content below the header ---------------------------------------- */
     SpNode *content = sp_column_create(root);

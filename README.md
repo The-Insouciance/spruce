@@ -47,7 +47,7 @@ The core never includes Vulkan, Metal or OS headers.
 ## Repository layout
 
 ```
-include/spruce/     Public headers (umbrella: spruce.h)
+include/spruce/     Public headers (app umbrella: spruce.h, core umbrella: core.h)
 src/core/           UI core: tree, signals, layout, paint, widgets, fonts, input
 src/app/            Application convenience layer: window + renderer + frame loop
 src/render/vk/      Vulkan renderer (Wayland / Win32 / MoltenVK-Metal / offscreen)
@@ -92,7 +92,7 @@ A core test executable (`spruce_tests`, ~900 checks over API/layout/widgets/
 draw/on-demand redraw) is built by default and wired into CTest.
 
 When a renderer and platform backend are available, the `spruce_app`
-convenience layer (see `include/spruce/app.h`) and three windowed demos built
+convenience layer (see `include/spruce/spruce.h`) and three windowed demos built
 on it are added: `spruce_demo` (general overview), `spruce_widgets_demo`
 (radio groups, switches, search bars, square/circular color pickers and
 spinner) and `spruce_calculator` (a simple calculator with keyboard support).
@@ -143,7 +143,7 @@ debugging.
 
 ```c
 /* app.c - a complete Spruce application */
-#include <spruce/app.h>
+#include <spruce/spruce.h>
 #include <stdio.h>
 
 static void on_click(const SpSignal *sig, void *ud) {
@@ -182,7 +182,7 @@ The window, the platform renderer (native Metal on macOS, Vulkan on
 Wayland/Win32), Windows console attachment and fatal-error message boxes,
 monotonic delta time, HiDPI content scale, the event pump, animation/idle
 pacing and teardown are all owned by the `spruce_app` layer
-(`include/spruce/app.h`) — the application only builds the node tree and
+(`include/spruce/spruce.h`) — the application only builds the node tree and
 reacts to signals. Frames are rendered **on demand**: when no widget is
 animating, no caret/timer is pending, no input is queued, no redraw was
 requested and no app-owned animation is active, the loop blocks in the
@@ -199,7 +199,7 @@ nothing is hidden behind the convenience layer.
 ### Low-level, headless usage
 
 ```c
-#include <spruce/spruce.h>
+#include <spruce/core.h>
 #include <stdio.h>
 
 static void on_click(const SpSignal *sig, void *ud) {
@@ -425,7 +425,7 @@ platform backends, distinct from the number row.
 content size in logical units (Wayland xdg-toplevel, macOS `contentMinSize`,
 Win32 `WM_GETMINMAXINFO` plus an immediate clamp of the current size).
 
-**Headless testing** (`spruce/testing.h`, included by `spruce.h`):
+**Headless testing** (`spruce/testing.h`, included by `core.h`):
 `sp_ui_find_node(ui, name)` / `sp_node_find_by_name(root, name)` search by
 `sp_node_set_name` names, `sp_ui_click(ui, node)` synthesizes a left click at
 `sp_node_center(node)`, `sp_ui_send_key` / `sp_ui_send_text` synthesize

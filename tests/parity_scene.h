@@ -14,7 +14,7 @@
 
 #include <stdio.h>
 
-#include <spruce/spruce.h>
+#include <spruce/core.h>
 
 #define PARITY_W 480.0f
 #define PARITY_H 360.0f

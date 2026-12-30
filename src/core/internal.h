@@ -2,7 +2,7 @@
 #ifndef SP_INTERNAL_H
 #define SP_INTERNAL_H
 
-#include "spruce/spruce.h"
+#include "spruce/core.h"
 
 #include <stdlib.h>
 #include <string.h>

@@ -17,7 +17,7 @@
  */
 #import <Foundation/Foundation.h>
 
-#include <spruce/spruce.h>
+#include <spruce/core.h>
 #include <spruce/spruce_metal.h>
 #ifdef SPRUCE_PARITY_WITH_VK
 #include <spruce/spruce_vk.h>

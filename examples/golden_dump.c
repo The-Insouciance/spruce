@@ -8,7 +8,7 @@
  * Lavapipe (software): VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json
  */
 #include <spruce/platform.h>
-#include <spruce/spruce.h>
+#include <spruce/core.h>
 #include <spruce/spruce_vk.h>
 #include "parity_scene.h"
 

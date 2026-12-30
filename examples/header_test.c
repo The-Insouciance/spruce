@@ -11,7 +11,7 @@
  * The status line polls sp_window_is_maximized() / sp_window_get_title() so
  * you can see the state the header buttons produce.
  */
-#include <spruce/app.h>
+#include <spruce/spruce.h>
 
 #include <stdio.h>
 

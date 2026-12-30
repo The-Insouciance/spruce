@@ -1,6 +1,6 @@
 /* Spruce widgets demo: showcases radio groups, switches, search bars,
  * square/circular color pickers and the spinner. */
-#include <spruce/app.h>
+#include <spruce/spruce.h>
 
 #include <stdio.h>
 

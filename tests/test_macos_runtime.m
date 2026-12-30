@@ -2,7 +2,7 @@
  * Accessibility permission or system-wide input injection is needed. */
 #import <AppKit/AppKit.h>
 
-#include <spruce/app.h>
+#include <spruce/spruce.h>
 #include <spruce/widgets.h>
 
 #include <stdio.h>

@@ -19,7 +19,7 @@
  *     key label a 20px override by inheritance, and the expression line is an
  *     empty label (empty labels already reserve line height),
  *   - the window declares a minimum size. */
-#include <spruce/app.h>
+#include <spruce/spruce.h>
 
 #include <math.h>
 #include <stdio.h>

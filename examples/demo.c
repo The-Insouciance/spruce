@@ -1,6 +1,6 @@
 /* Spruce demo: retained-tree UI rendered by the platform's renderer
  * (Metal on macOS, Vulkan on Wayland/Win32) via the spruce_app layer */
-#include <spruce/app.h>
+#include <spruce/spruce.h>
 
 #include <math.h>
 #include <stdio.h>

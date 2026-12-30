@@ -1,4 +1,4 @@
-/* Spruce - application convenience layer implementation (see spruce/app.h).
+/* Spruce - application convenience layer implementation (see spruce/spruce.h).
  *
  * Owns the window, UI context and renderer and runs the frame loop so
  * applications only contain UI code. Renderer selection: native Metal on
@@ -6,7 +6,7 @@
 #if !defined(_WIN32)
 #define _POSIX_C_SOURCE 200809L /* clock_gettime(CLOCK_MONOTONIC) */
 #endif
-#include "spruce/app.h"
+#include "spruce/spruce.h"
 #include "spruce/spruce_vk.h"
 #include "spruce/spruce_metal.h"
 
